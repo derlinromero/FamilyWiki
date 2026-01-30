@@ -17,6 +17,7 @@ def register(user_data: UserRegister, db: Session = Depends(get_db)):
     3. Crea el usuario en la BD
     4. Retorna un token JWT
     """
+
     # Verificar si el email ya existe
     existing_user = db.query(User).filter(User.email == user_data.email).first()
     if existing_user:
@@ -50,6 +51,7 @@ def login(user_data: UserLogin, db: Session = Depends(get_db)):
     2. Verifica la contraseña
     3. Retorna un token JWT
     """
+
     # Buscar usuario
     user = db.query(User).filter(User.email == user_data.email).first()
     if not user or not verify_password(user_data.password, user.password): # type: ignore
@@ -70,4 +72,5 @@ def get_me(current_user: User = Depends(get_current_user)):
     
     Requiere token JWT en el header: Authorization: Bearer <token>
     """
+    
     return current_user

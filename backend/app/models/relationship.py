@@ -11,7 +11,6 @@ class Relationship(Base):
     persons_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     related_person_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     relationship_type = Column(String, nullable=False)
-    created_at = Column(TIMESTAMP, server_default=func.now())
 
     __table_args__ = (
         CheckConstraint("relationship_type IN ('parent', 'child', 'partner')", name='ck_relationship_type'),
