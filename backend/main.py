@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routes import auth, trees, persons
+from app.routes import auth, trees, persons, share
 
 app = FastAPI(
     title="FamilyWiki API",
@@ -21,6 +21,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(trees.router)
 app.include_router(persons.router)
+app.include_router(share.router)
 
 @app.get("/")
 def root():
