@@ -13,6 +13,8 @@ backend/venv
 # Frontend (React)
 # ========================
 frontend/node_modules
+frontend/dist
+frontend/.env
 
 # ========================
 # IDE
