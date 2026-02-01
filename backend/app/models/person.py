@@ -13,7 +13,7 @@ class Person(Base):
     created_at = Column(TIMESTAMP, server_default=func.now())
 
     __table_args__ = (
-        CheckConstraint("gender IN ('male', 'female', 'other', 'null')", name='ck_gender'),
+        CheckConstraint("gender IN ('male', 'female', 'other')", name='ck_gender'),
     )
 
     # Relaciones
@@ -22,16 +22,16 @@ class Person(Base):
         back_populates="persons"
         )
     
-    relationships_as_person = relationship(
+    parent_relationships = relationship(
         "Relationship",
-        foreign_keys="Relationship.persons_id",
-        back_populates="person",
+        foreign_keys="Relationship.child_id",
+        back_populates="child",
         cascade="all, delete-orphan"
     )
     
-    relationships_as_related = relationship(
+    child_relationships = relationship(
         "Relationship",
-        foreign_keys="Relationship.related_person_id",
-        back_populates="related_person",
+        foreign_keys="Relationship.parent_id",
+        back_populates="parent",
         cascade="all, delete-orphan"
     )

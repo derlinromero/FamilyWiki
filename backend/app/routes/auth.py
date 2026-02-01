@@ -19,7 +19,9 @@ def register(user_data: UserRegister, db: Session = Depends(get_db)):
     """
 
     # Verificar si el email ya existe
-    existing_user = db.query(User).filter(User.email == user_data.email).first()
+    existing_user = db.query(User).filter(
+        User.email == user_data.email
+        ).first()
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -53,7 +55,9 @@ def login(user_data: UserLogin, db: Session = Depends(get_db)):
     """
 
     # Buscar usuario
-    user = db.query(User).filter(User.email == user_data.email).first()
+    user = db.query(User).filter(
+        User.email == user_data.email
+        ).first()
     if not user or not verify_password(user_data.password, user.password): # type: ignore
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

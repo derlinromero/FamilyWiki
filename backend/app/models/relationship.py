@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, TIMESTAMP, ForeignKey, CheckConstraint, UniqueConstraint
+from sqlalchemy import Column, Integer, ForeignKey, UniqueConstraint, TIMESTAMP
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
@@ -8,13 +8,12 @@ class Relationship(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     tree_id = Column(Integer, ForeignKey("trees.id", ondelete="CASCADE"), nullable=False)
-    persons_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
-    related_person_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
-    relationship_type = Column(String, nullable=False)
+    child_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    parent_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(TIMESTAMP, server_default=func.now())
 
     __table_args__ = (
-        CheckConstraint("relationship_type IN ('parent', 'child', 'partner')", name='ck_relationship_type'),
-        UniqueConstraint('persons_id', 'related_person_id', 'relationship_type', name='unique_relationship'),
+        UniqueConstraint('child_id', 'parent_id', name='unique_child_parent'),
     )
 
     # Relaciones
@@ -23,14 +22,14 @@ class Relationship(Base):
         back_populates="relationships"
         )
     
-    person = relationship(
+    child = relationship(
         "Person",
-        foreign_keys=[persons_id],
-        back_populates="relationships_as_person"
+        foreign_keys=[child_id],
+        back_populates="parent_relationships"
         )
     
-    related_person = relationship(
+    parent = relationship(
         "Person",
-        foreign_keys=[related_person_id],
-        back_populates="relationships_as_related"
+        foreign_keys=[parent_id],
+        back_populates="child_relationships"
         )

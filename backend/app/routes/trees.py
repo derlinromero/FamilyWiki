@@ -22,7 +22,9 @@ def get_user_trees(
     Requiere token JWT.
     """
 
-    trees = db.query(Tree).filter(Tree.user_id == current_user.id).all()
+    trees = db.query(Tree).filter(
+        Tree.user_id == current_user.id
+        ).all()
     return trees
 
 @router.post("", response_model=TreeResponse, status_code=status.HTTP_201_CREATED)
