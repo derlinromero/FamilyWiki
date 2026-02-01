@@ -1,0 +1,32 @@
+from pydantic import BaseModel
+from datetime import datetime
+
+class TreeCreate(BaseModel):
+    """Datos para crear un árbol"""
+    name: str
+
+class TreeUpdate(BaseModel):
+    """Datos para actualizar un árbol"""
+    name: str
+
+class TreeResponse(BaseModel):
+    """Respuesta con información del árbol"""
+    id: int
+    user_id: int
+    name: str
+    share_token: str
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class TreeListResponse(BaseModel):
+    """Respuesta resumida para listar árboles (sin share_token por seguridad)"""
+    id: int
+    name: str
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
