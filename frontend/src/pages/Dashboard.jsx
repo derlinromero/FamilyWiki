@@ -110,7 +110,7 @@ const Dashboard = () => {
                             <div key={tree.id} className="bg-white p-6 rounded-lg shadow hover:shadow-lg transition-shadow">
                                 <h3 className="text-xl font-semibold mb-2">{tree.name}</h3>
                                 <p className="text-gray-500 text-sm mb-4">
-                                    Creado: {new Date(tree.create_at).toLocaleDateString()}
+                                    Creado: {new Date(tree.created_at).toLocaleDateString('es-ES')}
                                 </p>
                                 <div className="flex gap-2">
                                     <button

@@ -40,7 +40,6 @@ export const AuthProvider = ({ children }) => {
         const response = await apiRegister(email, password);
         const { access_token } = response.data;
         localStorage.setItem('token', access_token);
-        await loadUser();
     };
 
     const logout = () => {

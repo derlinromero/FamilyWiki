@@ -7,6 +7,7 @@ const Register = () => {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [error, setError] = useState('');
+    const [success, setSuccess] = useState(false);
     const [loading, setLoading] = useState(false);
     const { register } = useAuth();
     const navigate = useNavigate();
@@ -29,7 +30,7 @@ const Register = () => {
 
         try {
             await register(email, password);
-            navigate('/dashboard');
+            setSuccess(true);
         } catch (err) {
             setError(err.response?.data?.detail || 'Error al registrarse');
         } finally {
@@ -37,6 +38,30 @@ const Register = () => {
         }
     };
 
+    // Si el registro fue exitoso, mostrar mensaje
+    if (success) {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-60 to-indigo-100">
+                <div className="bg-white p-8 rounded-lg shadow-lg w-full max-w-md">
+                    <h1 className="text-3xl font-bold text-center mb-6 text-gray-800">
+                        FamilyWiki
+                    </h1>
+
+                    <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
+                        ¡Registro exitoso! Ya puedes iniciar sesión.
+                    </div>
+
+                    <Link
+                        to="/login"
+                        className="block w-full bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 text-center transition-colors"
+                    >
+                        Ir al Login
+                    </Link>
+                </div>
+            </div>
+        );
+    }
+    
     return (
         <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
             <div className="bg-white p-8 rounded-lg shadow-lg w-full max-w-md">

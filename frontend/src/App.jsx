@@ -4,6 +4,7 @@ import PrivateRoute from './components/PrivateRoute';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
+import TreePage from './pages/TreePage';
 
 function App() {
   return (
@@ -18,6 +19,14 @@ function App() {
             element={
               <PrivateRoute>
                 <Dashboard />
+              </PrivateRoute>
+            }
+          />
+          <Route
+            path="/tree/:treeId"
+            element={
+              <PrivateRoute>
+                <TreePage />
               </PrivateRoute>
             }
           />
