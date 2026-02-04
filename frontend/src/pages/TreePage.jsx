@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getTree, getTreePersons, createPerson, updatePerson, deletePerson } from '../services/api';
+import FamilyTree from '../components/FamilyTree';
 
 const TreePage = () => {
     const { treeId } = useParams();
@@ -90,28 +91,6 @@ const TreePage = () => {
         if (!descendant || !descendant.parent_id) return false;
         if (descendant.parent_id === personId) return true;
         return isAncestor(personId, descendant.parent_id);
-    };
-
-    const getRootPersons = () => {
-        return persons.filter(p => !p.parent_id);
-    };
-
-    const getGenderColor = (gender) => {
-        switch (gender) {
-            case 'male': return 'bg-blue-100 border-blue-300 text-blue-800';
-            case 'female': return 'bg-pink-100 border-pink-300 text-pink-800';
-            case 'other': return 'bg-purple-100 border-purple-300 text-purple-800';
-            default: return 'bg-gray-100 border-gray-300 text-gray-800';
-        }
-    };
-
-    const getGenderIcon = (gender) => {
-        switch (gender) {
-            case 'male': return '♂';
-            case 'female': return '♀';
-            case 'other': return '⚧';
-            default: return '?';
-        }
     };
 
     // =====================================================
@@ -308,10 +287,13 @@ const TreePage = () => {
                             ← Volver
                         </button>
                         <h1 className="text-2xl font-bold text-gray-800">{tree?.name}</h1>
+                        <span className="text-sm text-gray-500">
+                            ({persons.length} {persons.length === 1 ? 'persona': 'personas'})
+                        </span>
                     </div>
                     <button
                         onClick={handleOpenAddModal}
-                        className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition"
+                        className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
                     >
                         + Agregar Persona
                     </button>
@@ -319,118 +301,43 @@ const TreePage = () => {
             </nav>
 
             {/* MAIN CONTENT */}
-            <div className="max-w-7xl mx-auto px-4 py-8">
-                <div className="mb-6 flex items-center justify-between">
-                    <h2 className="text-xl font-bold text-gray-800">
-                        Personas en el árbol ({persons.length})
-                    </h2>
-                    <div className="flex gap-4 text-sm">
-                        <div className="flex items-center gap-2">
-                            <span className="w-4 h-4 bg-blue-100 border-2 border-blue-300 rounded"></span>
-                            <span className="text-gray-600">Masculino</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <span className="w-4 h-4 bg-pink-100 border-2 border-pink-300 rounded"></span>
-                            <span className="text-gray-600">Femenino</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <span className="w-4 h-4 bg-purple-100 border-2 border-purple-300 rounded"></span>
-                            <span className="text-gray-600">Otro</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <span className="w-4 h-4 bg-yellow-100 border-2 border-yellow-400 rounded"></span>
-                            <span className="text-gray-600">Raíz</span>
-                        </div>
-                    </div>
-                </div>
-
+            <div className="max-w-7xl mx-auto px-4 py-6">
                 {persons.length === 0 ? (
                     <div className="bg-white rounded-lg shadow p-12 text-center">
+                        <div className="text-6xl mb-4">🌳</div>
                         <p className="text-gray-500 text-lg mb-4">No hay personas en este árbol aún.</p>
+                        <p className="text-gray-400 text-sm mb-6">Comienza agregando la primera persona de tu árbol genealógico</p>
                         <button
                             onClick={handleOpenAddModal}
-                            className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition"
+                            className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition font-medium"
                         >
-                            Agregar la primera persona
+                            Agregar Primera Persona
                         </button>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {persons.map((person) => {
-                            const isRoot = !person.parent_id;
-                            return (
-                                <div
-                                    key={person.id}
-                                    className={`bg-white rounded-lg shadow hover:shadow-lg transition border-2 ${
-                                        isRoot ? 'border-yellow-400' : getGenderColor(person.gender).split(' ')[1]
-                                    }`}
-                                >
-                                    <div className={`p-4 rounded-t-lg ${getGenderColor(person.gender)}`}>
-                                        <div className="flex items-center justify-between mb-2">
-                                            <div className="flex items-center gap-2">
-                                                <span className="text-2xl">{getGenderIcon(person.gender)}</span>
-                                                <h3 className="font-bold text-lg">{person.name}</h3>
-                                            </div>
-                                            {isRoot && (
-                                                <span className="bg-yellow-400 text-yellow-900 text-xs px-2 py-1 rounded-full font-semibold">
-                                                    RAÍZ
-                                                </span>
-                                            )}
-                                        </div>
-                                        <p className="text-sm opacity-80">
-                                            {person.gender === 'male' ? 'Masculino' : 
-                                             person.gender === 'female' ? 'Femenino' : 
-                                             person.gender === 'other' ? 'Otro' : 'No especificado'}
-                                        </p>
-                                    </div>
-                                    
-                                    <div className="p-4 space-y-2">
-                                        {/* PADRE */}
-                                        <div className="flex items-start gap-2">
-                                            <span className="text-gray-500 text-sm font-medium min-w-[60px]">Padre:</span>
-                                            <span className="text-sm text-gray-700">
-                                                {person.parent_id ? getPersonName(person.parent_id) : (
-                                                    <span className="italic text-gray-400">Sin padre (raíz)</span>
-                                                )}
-                                            </span>
-                                        </div>
-                                        
-                                        {/* HIJOS */}
-                                        <div className="flex items-start gap-2">
-                                            <span className="text-gray-500 text-sm font-medium min-w-[60px]">Hijos:</span>
-                                            <div className="text-sm text-gray-700">
-                                                {person.children_ids.length > 0 ? (
-                                                    <ul className="list-disc list-inside">
-                                                        {person.children_ids.map(childId => (
-                                                            <li key={childId}>{getPersonName(childId)}</li>
-                                                        ))}
-                                                    </ul>
-                                                ) : (
-                                                    <span className="italic text-gray-400">Sin hijos</span>
-                                                )}
-                                            </div>
-                                        </div>
-                                        
-                                        {/* ACCIONES */}
-                                        <div className="flex gap-2 pt-2 border-t">
-                                            <button
-                                                onClick={() => handleOpenEditModal(person)}
-                                                className="flex-1 bg-blue-50 text-blue-700 px-3 py-2 rounded hover:bg-blue-100 transition text-sm font-medium"
-                                            >
-                                                Editar
-                                            </button>
-                                            <button
-                                                onClick={() => handleOpenDeleteModal(person)}
-                                                className="flex-1 bg-red-50 text-red-700 px-3 py-2 rounded hover:bg-red-100 transition text-sm font-medium"
-                                            >
-                                                Eliminar
-                                            </button>
-                                        </div>
-                                    </div>
+                    <>
+                        {/* Instrucciones */}
+                        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
+                            <div className="flex items-start gap-3">
+                                <span className="text-2xl">💡</span>
+                                <div className="flex-1">
+                                    <p className="text-blue-800 font-medium mb-1">Cómo usar el árbol:</p>
+                                    <ul className="text-blue-700 text-sm space-y-1">
+                                        <li>• <strong>Click</strong> en una persona para editarla</li>
+                                        <li>• <strong>Arrastra</strong> para mover el árbol</li>
+                                        <li>• <strong>Scroll</strong> para hacer zoom</li>
+                                        <li>• Usa los <strong>controles</strong> en la esquina para zoom y ajustar vista</li>
+                                    </ul>
                                 </div>
-                            );
-                        })}
-                    </div>
+                            </div>
+                        </div>
+
+                        {/* Árbol Visual */}
+                        <FamilyTree
+                            persons={persons}
+                            onPersonClick={handleOpenEditModal}
+                        />
+                    </>
                 )}
             </div>
 
@@ -565,7 +472,18 @@ const TreePage = () => {
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
                     <div className="bg-white rounded-lg shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
                         <div className="p-6">
-                            <h2 className="text-2xl font-bold mb-4 text-gray-800">Editar Persona</h2>
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="text-2xl font-bold text-gray-800">Editar Persona</h2>
+                                <button
+                                    onClick={() => {
+                                        setShowEditModal(false);
+                                        handleOpenDeleteModal(selectedPerson);
+                                    }}
+                                    className="text-red-600 hover:text-red-700 text-sm font-medium"
+                                >
+                                    Eliminar
+                                </button>
+                            </div>
                             
                             <form onSubmit={handleEditPerson} className="space-y-4">
                                 {/* NOMBRE */}
@@ -625,7 +543,7 @@ const TreePage = () => {
                                     </select>
                                     {errors.parent_id && <p className="text-red-500 text-sm mt-1">{errors.parent_id}</p>}
                                     <p className="text-xs text-gray-500 mt-1">
-                                        Nota: No puedes seleccionar a esta persona ni a sus descendientes como padre
+                                        No puedes seleccionar a esta persona ni a sus descendientes
                                     </p>
                                 </div>
 
