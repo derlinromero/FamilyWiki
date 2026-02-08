@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getTree, getTreePersons, createPerson, updatePerson, deletePerson } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import ShareModal from '../components/ShareModal';
 
 const TreePage = () => {
     const { treeId } = useParams();
@@ -15,6 +16,7 @@ const TreePage = () => {
     const [showEditModal, setShowEditModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedPerson, setSelectedPerson] = useState(null);
+    const [showShareModal, setShowShareModal] = useState(false);
     
     // Form data
     const [formData, setFormData] = useState({
@@ -119,6 +121,10 @@ const TreePage = () => {
     // =====================================================
     // HANDLERS - AGREGAR PERSONA
     // =====================================================
+    
+    const handleOpenShareModal = () => {
+        setShowShareModal(true);
+    };
     
     const handleOpenAddModal = () => {
         setFormData({
@@ -291,12 +297,23 @@ const TreePage = () => {
                             ({persons.length} {persons.length === 1 ? 'persona': 'personas'})
                         </span>
                     </div>
-                    <button
-                        onClick={handleOpenAddModal}
-                        className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
-                    >
-                        + Agregar Persona
-                    </button>
+                    <div className="flex gap-3">
+                        {/* Botón Compartir */}
+                        <button
+                            onClick={handleOpenShareModal}
+                            className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition font-medium flex items-center gap-2"
+                        >
+                            <span>🔗</span>
+                            Compartir
+                        </button>
+                        {/* Botón Agregar Persona */}
+                        <button
+                            onClick={handleOpenAddModal}
+                            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
+                        >
+                            + Agregar Persona
+                        </button>
+                    </div>
                 </div>
             </nav>
 
@@ -652,6 +669,16 @@ const TreePage = () => {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* =====================================================
+                MODAL - COMPARTIR
+            ===================================================== */}
+            {showShareModal && tree && (
+                <ShareModal
+                    tree={tree}
+                    onClose={() => setShowShareModal(false)}
+                />
             )}
         </div>
     );
