@@ -37,24 +37,30 @@ FamilyWiki/
 │   │   ├── routes/         # Endpoints de la API (auth, trees, persons, share)
 │   │   ├── schemas/        # Pydantic schemas para validación
 │   │   └── utils/          # Utilidades (autenticación)
+│   ├── alembic/            # Migraciones de base de datos
 │   ├── database.py         # Configuración de SQLAlchemy
 │   ├── main.py             # Punto de entrada de FastAPI
-│   └── requirements.txt    # Dependencias de Python
+│   ├── requirements.txt    # Dependencias de Python
+│   ├── Dockerfile          # Imagen Docker del backend
+│   └── startup.py          # Script de inicio del contenedor
 ├── frontend/               # Aplicación React
 │   ├── src/
 │   │   ├── components/     # Componentes reutilizables
 │   │   ├── pages/          # Páginas principales
 │   │   ├── services/       # Llamadas a la API
 │   │   └── context/        # Contextos de React (Auth)
-│   └── package.json
+│   ├── package.json
+│   └── Dockerfile          # Imagen Docker del frontend
+├── docker-compose.yml      # Orquestación de servicios
 └── README.md
 ```
 
 ## Requisitos Previos
 
-- Python 3.8+
-- Node.js 18+
+- [Docker](https://docs.docker.com/get-docker/) y Docker Compose
 - PostgreSQL (o cuenta en [Neon](https://neon.tech/))
+
+> **Alternativa:** Si prefieres no usar Docker, necesitarás Python 3.8+ y Node.js 18+. Ver sección [Desarrollo sin Docker](#desarrollo-sin-docker).
 
 ## Instalación y Ejecución
 
@@ -65,7 +71,62 @@ git clone https://github.com/tu-usuario/FamilyWiki.git
 cd FamilyWiki
 ```
 
-### 2. Configurar el Backend
+### 2. Configurar variables de entorno
+
+```bash
+# Backend
+cd backend
+cp .env.example .env
+# Editar .env con tus credenciales de base de datos
+```
+
+**Variables de entorno del backend (`backend/.env`):**
+```env
+DATABASE_URL=postgresql://user:password@host.neon.tech:5432/database?sslmode=require
+SECRET_KEY=tu_clave_secreta_jwt
+```
+
+### 3. Levantar con Docker
+
+Desde la raíz del proyecto:
+
+```bash
+# Construir imágenes y levantar contenedores
+docker compose up --build
+
+# O en segundo plano
+docker compose up --build -d
+```
+
+**Accesos:**
+- **Backend:** http://localhost:8000
+- **Frontend:** http://localhost:5173
+- **Documentación API:** http://localhost:8000/docs
+
+**Comandos útiles:**
+```bash
+# Ver logs
+docker compose logs -f
+
+# Ver logs solo del backend
+docker compose logs -f backend
+
+# Detener contenedores
+docker compose down
+
+# Detener y eliminar volúmenes (datos locales)
+docker compose down -v
+```
+
+**Nota sobre migraciones:** El backend incluye [Alembic](https://alembic.sqlalchemy.org/). Al iniciar el contenedor, se ejecuta automáticamente un script (`startup.py`) que detecta si la base de datos necesita migraciones o si las tablas ya existen (por ejemplo, si ya las creaste manualmente antes).
+
+---
+
+## Desarrollo sin Docker
+
+Si prefieres ejecutar el proyecto directamente en tu máquina:
+
+### Backend
 
 ```bash
 cd backend
@@ -87,26 +148,14 @@ cp .env.example .env
 # Editar .env con tus credenciales
 ```
 
-**Variables de entorno del backend (.env):**
-```env
-DATABASE_URL=postgresql://user:password@host:port/database
-SECRET_KEY=tu_clave_secreta_jwt
-```
-
-**Nota:** La base de datos debe estar creada previamente. SQLAlchemy creará las tablas automáticamente al iniciar la aplicación.
-
 ```bash
 # Iniciar el servidor
-cd .. && python -m backend.main
-# o desde la raíz del backend:
 uvicorn main:app --reload
 ```
 
 El backend estará disponible en `http://localhost:8000`.
 
-Documentación interactiva de la API: `http://localhost:8000/docs`
-
-### 3. Configurar el Frontend
+### Frontend
 
 ```bash
 cd frontend
@@ -119,7 +168,7 @@ cp .env.example .env
 # Editar .env si es necesario
 ```
 
-**Variables de entorno del frontend (.env):**
+**Variables de entorno del frontend (`frontend/.env`):**
 ```env
 VITE_API_URL=http://localhost:8000
 ```
