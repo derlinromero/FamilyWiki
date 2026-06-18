@@ -48,6 +48,12 @@ export const updateTree = (treeId, name) =>
 export const deleteTree = (treeId) =>
     api.delete(`/trees/${treeId}`);
 
+export const setTreeRoot = (treeId, rootPersonId) =>
+    api.put(`/trees/${treeId}/root`, { root_person_id: rootPersonId });
+
+export const getTreeBranches = (treeId) =>
+    api.get(`/trees/${treeId}/branches`);
+
 // ================================================================================
 // PERSONS
 // ================================================================================

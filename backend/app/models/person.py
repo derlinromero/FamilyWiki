@@ -19,7 +19,8 @@ class Person(Base):
     # Relaciones
     tree = relationship(
         "Tree",
-        back_populates="persons"
+        back_populates="persons",
+        foreign_keys=[tree_id]
         )
     
     parent_relationships = relationship(

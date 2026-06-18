@@ -1,16 +1,65 @@
+from collections import defaultdict, deque
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
-from datetime import datetime
+from datetime import datetime, UTC
 import uuid
 
 from database import get_db
 from app.utils.auth import get_current_user
 from app.models.user import User
 from app.models.tree import Tree
-from app.schemas.tree import TreeCreate, TreeUpdate, TreeResponse, TreeListResponse
+from app.models.person import Person
+from app.models.relationship import Relationship
+from app.schemas.tree import (
+    TreeCreate,
+    TreeUpdate,
+    TreeResponse,
+    TreeListResponse,
+    TreeRootUpdate,
+    TreeBranchSummary,
+)
 
 router = APIRouter(prefix="/trees", tags=["Trees"])
+
+
+def get_owned_tree_or_404(tree_id: int, user_id: int, db: Session) -> Tree:
+    tree = db.query(Tree).filter(
+        Tree.id == tree_id,
+        Tree.user_id == user_id
+    ).first()
+
+    if not tree:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Árbol no encontrado"
+        )
+    return tree
+
+
+def build_children_map(tree_id: int, db: Session) -> dict[int, list[int]]:
+    relationships = db.query(Relationship.parent_id, Relationship.child_id).filter(
+        Relationship.tree_id == tree_id
+    ).all()
+    children_map: dict[int, list[int]] = defaultdict(list)
+    for parent_id, child_id in relationships:
+        children_map[parent_id].append(child_id)
+    return dict(children_map)
+
+
+def get_reachable_person_ids(root_person_id: int, children_map: dict[int, list[int]]) -> set[int]:
+    reachable: set[int] = set()
+    queue = deque([root_person_id])
+
+    while queue:
+        person_id = queue.popleft()
+        if person_id in reachable:
+            continue
+        reachable.add(person_id)
+        queue.extend(children_map.get(person_id, []))
+
+    return reachable
 
 @router.get("", response_model=List[TreeListResponse])
 def get_user_trees(
@@ -67,18 +116,7 @@ def get_tree(
     Solo el dueño puede verlo.
     """
 
-    tree = db.query(Tree).filter(
-        Tree.id == tree_id,
-        Tree.user_id == current_user.id
-    ).first()
-
-    if not tree:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Árbol no encontrado"
-        )
-    
-    return tree
+    return get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
 
 @router.put("/{tree_id}", response_model=TreeResponse)
 def update_tree(
@@ -92,19 +130,10 @@ def update_tree(
     Solo el dueño puede editarlo.
     """
 
-    tree = db.query(Tree).filter(
-        Tree.id == tree_id,
-        Tree.user_id == current_user.id
-    ).first()
-
-    if not tree:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Árbol no encontrado"
-        )
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
     
     tree.name = tree_data.name # type: ignore
-    tree.updated_at = datetime.utcnow() # type: ignore
+    tree.updated_at = datetime.now(UTC).replace(tzinfo=None) # type: ignore
     db.commit()
     db.refresh(tree)
 
@@ -122,18 +151,89 @@ def delete_tree(
     Esto también eliminará todas las personas y relaciones (CASCADE).
     """
 
-    tree = db.query(Tree).filter(
-        Tree.id == tree_id,
-        Tree.user_id == current_user.id
-    ).first()
-
-    if not tree:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Árbol no encontrado"
-        )
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
     
     db.delete(tree)
     db.commit()
 
     return None
+
+
+@router.put("/{tree_id}/root", response_model=TreeResponse)
+def set_tree_root(
+    tree_id: int,
+    root_data: TreeRootUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
+
+    root_person = db.query(Person).filter(
+        Person.id == root_data.root_person_id,
+        Person.tree_id == tree_id
+    ).first()
+
+    if not root_person:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La persona raíz no existe en este árbol"
+        )
+
+    children_map = build_children_map(tree_id, db)
+    reachable = get_reachable_person_ids(root_person.id, children_map)
+    person_ids = {
+        person_id for (person_id,) in db.query(Person.id).filter(Person.tree_id == tree_id).all()
+    }
+    outside_root = person_ids - reachable
+
+    if outside_root:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "No se puede definir esta raíz porque existen personas fuera de su subárbol. "
+                "Reubícalas o elimínalas primero."
+            )
+        )
+
+    tree.root_person_id = root_person.id # type: ignore
+    tree.updated_at = datetime.now(UTC).replace(tzinfo=None) # type: ignore
+    db.commit()
+    db.refresh(tree)
+    return tree
+
+
+@router.get("/{tree_id}/branches", response_model=List[TreeBranchSummary])
+def get_tree_branches(
+    tree_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
+
+    if not tree.root_person_id:
+        return []
+
+    children_map = build_children_map(tree_id, db)
+    direct_children_ids = children_map.get(tree.root_person_id, [])
+
+    if not direct_children_ids:
+        return []
+
+    persons = db.query(Person.id, Person.name).filter(
+        Person.tree_id == tree_id,
+        Person.id.in_(direct_children_ids)
+    ).all()
+    person_names = {person_id: name for person_id, name in persons}
+
+    summaries: list[TreeBranchSummary] = []
+    for child_id in direct_children_ids:
+        descendants_count = max(0, len(get_reachable_person_ids(child_id, children_map)) - 1)
+        summaries.append(
+            TreeBranchSummary(
+                person_id=child_id,
+                name=person_names.get(child_id, "Desconocido"),
+                descendants_count=descendants_count
+            )
+        )
+
+    return summaries
