@@ -26,6 +26,112 @@ def verify_tree_owner(tree_id: int, user_id: int, db: Session):
         )
     return tree
 
+
+def build_parent_map(tree_id: int, db: Session):
+    relationships = db.query(Relationship.child_id, Relationship.parent_id).filter(
+        Relationship.tree_id == tree_id
+    ).all()
+    return {child_id: parent_id for child_id, parent_id in relationships}
+
+
+def validate_root_constraints(tree: Tree, parent_map: dict[int, int], person_ids: set[int]):
+    if not tree.root_person_id:
+        return
+
+    if tree.root_person_id not in person_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La raíz configurada ya no existe en el árbol"
+        )
+
+    for person_id in person_ids:
+        current_id = person_id
+        visited = set()
+        while current_id in parent_map:
+            if current_id in visited:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="La operación genera un ciclo inválido en el árbol"
+                )
+            visited.add(current_id)
+            current_id = parent_map[current_id]
+
+        if current_id != tree.root_person_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "La operación dejaría personas fuera de la raíz del árbol. "
+                    "Toda persona debe pertenecer al subárbol de la raíz."
+                )
+            )
+
+
+def get_tree_person_or_404(tree_id: int, person_id: int, db: Session) -> Person:
+    person = db.query(Person).filter(
+        Person.id == person_id,
+        Person.tree_id == tree_id
+    ).first()
+
+    if not person:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Persona no encontrada"
+        )
+
+    return person
+
+
+def collect_tree_person_ids(tree_id: int, db: Session) -> set[int]:
+    return {
+        person_id for (person_id,) in db.query(Person.id).filter(Person.tree_id == tree_id).all()
+    }
+
+
+def enforce_root_rules_after_mutation(tree: Tree, tree_id: int, db: Session):
+    validate_root_constraints(
+        tree,
+        build_parent_map(tree_id, db),
+        collect_tree_person_ids(tree_id, db)
+    )
+
+
+def assert_can_create_without_root_escape(tree: Tree, parent_id: int | None):
+    if tree.root_person_id and parent_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Con una raíz definida, toda nueva persona debe crearse dentro de esa rama"
+        )
+
+
+def replace_parent_relationship(tree_id: int, person_id: int, parent_id: int, db: Session):
+    parent = get_tree_person_or_404(tree_id, parent_id, db)
+    db.add(Relationship(
+        tree_id=tree_id,
+        child_id=person_id,
+        parent_id=parent.id
+    ))
+
+
+def replace_children_relationships(tree_id: int, person_id: int, child_ids: list[int], db: Session):
+    db.query(Relationship).filter(
+        Relationship.parent_id == person_id
+    ).delete()
+
+    for child_id in child_ids:
+        get_tree_person_or_404(tree_id, child_id, db)
+
+        if child_id != person_id:
+            db.query(Relationship).filter(
+                Relationship.child_id == child_id,
+                Relationship.parent_id != person_id
+            ).delete()
+
+        db.add(Relationship(
+            tree_id=tree_id,
+            child_id=child_id,
+            parent_id=person_id
+        ))
+
 @router.get("", response_model=List[PersonWithRelationships])
 def get_tree_persons(
     tree_id: int,
@@ -86,76 +192,60 @@ def create_person(
     - children_ids: IDs de los hijos (opcional)
     """
 
-    verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
 
-    # Crear persona
-    new_person = Person(
-        tree_id = tree_id,
-        name = person_data.name,
-        gender = person_data.gender
-    )
-    db.add(new_person)
-    db.commit()
-    db.refresh(new_person)
+    assert_can_create_without_root_escape(tree, person_data.parent_id)
 
-    # Crear relaciones con padres si se proporionaron
-    if person_data.parent_id:
-        # Verificar que el padre exista en el mismo árbol
-        parent = db.query(Person).filter(
-            Person.id == person_data.parent_id,
-            Person.tree_id == tree_id
-            ).first()
+    try:
+        new_person = Person(
+            tree_id=tree_id,
+            name=person_data.name,
+            gender=person_data.gender
+        )
+        db.add(new_person)
+        db.flush()
 
-        if not parent:
-            # Si un padre no existe, eliminar la persona creada y lanzar error
-            db.delete(new_person)
-            db.commit
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Padre con ID {person_data.parent_id} no encontrado"
-            )
-            
-        db.add(Relationship(
-            tree_id = tree_id,
-            child_id = new_person.id,
-            parent_id = person_data.parent_id
-        ))
+        if person_data.parent_id:
+            replace_parent_relationship(tree_id, new_person.id, person_data.parent_id, db)
+
+        if person_data.children_ids:
+            for child_id in person_data.children_ids:
+                child = db.query(Person).filter(
+                    Person.id == child_id,
+                    Person.tree_id == tree_id
+                ).first()
+
+                if not child:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Hijo con ID {child_id} no encontrado"
+                    )
+
+                existing_parent = db.query(Relationship).filter(
+                    Relationship.child_id == child_id
+                ).first()
+
+                if existing_parent:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"El hijo con ID {child_id} ya tiene padre"
+                    )
+
+                db.add(Relationship(
+                    tree_id=tree_id,
+                    child_id=child_id,
+                    parent_id=new_person.id
+                ))
+
+        db.flush()
+        enforce_root_rules_after_mutation(tree, tree_id, db)
 
         db.commit()
-
-    # Crear relaciones con los hijos si se proporcionaron
-    if person_data.children_ids:
-        for child_id in person_data.children_ids:
-            child = db.query(Person).filter(
-                Person.id == child_id,
-                Person.tree_id == tree_id
-            ).first()
-
-            if not child:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Hijo con ID {child_id} no encontrado"
-                )
-            
-            # Verificar que el hijo no tenga ya un padre
-            existing_parent = db.query(Relationship).filter(
-                Relationship.child_id == child_id
-            ).first()
-
-            if existing_parent:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"El hijo con ID {child_id} ya tiene padre"
-                )
-            
-            db.add(Relationship(
-                tree_id = tree_id,
-                child_id = child_id,
-                parent_id = new_person.id
-            ))
-        db.commit()
-
-    return new_person
+        db.refresh(new_person)
+        return new_person
+    except Exception:
+        db.rollback()
+        raise
 
 @router.put("/{person_id}", response_model=PersonResponse)
 def update_person(
@@ -172,81 +262,42 @@ def update_person(
     - Si parent_id es None en el JSON, no modifica el padre
     - Si children_ids se envía, reemplaza los hijos actuales
     """
-    verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
     
-    person = db.query(Person).filter(
-        Person.id == person_id,
-        Person.tree_id == tree_id
-    ).first()
-    
-    if not person:
+    person = get_tree_person_or_404(tree_id, person_id, db)
+
+    if tree.root_person_id == person_id and person_data.parent_id not in (None, 0):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Persona no encontrada"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La persona raíz no puede tener padre"
         )
     
-    # Actualizar campos básicos si se proporcionan
-    if person_data.name is not None:
-        person.name = person_data.name # type: ignore
-    if person_data.gender is not None:
-        person.gender = person_data.gender # type: ignore
-    
-    # Actualizar relaciones si se proporcionaron parent_ids
-    if person_data.parent_id is not None:
-        # Eliminar todas las relaciones "child" actuales
-        db.query(Relationship).filter(
-            Relationship.child_id == person_id
-        ).delete()
-        
-        # Agregar nuevo padre si parent_id > 0
-        if person_data.parent_id > 0:
-            parent = db.query(Person).filter(
-                Person.id == person_data.parent_id,
-                Person.tree_id == tree_id
-            ).first()
-            
-            if not parent:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Padre con ID {person_data.parent_id} no encontrado"
-                )
-            
-            db.add(Relationship(
-                tree_id = tree_id,
-                child_id = person_id,
-                parent_id = person_data.parent_id
-            ))
+    try:
+        if person_data.name is not None:
+            person.name = person_data.name # type: ignore
+        if person_data.gender is not None:
+            person.gender = person_data.gender # type: ignore
 
-    # Actualizar hijos si se proporionaron
-    if person_data.children_ids is not None:
-        # Eliminar relaciones de hijos actuales
-        db.query(Relationship).filter(
-            Relationship.parent_id == person_id
-        ).delete()
+        if person_data.parent_id is not None:
+            db.query(Relationship).filter(
+                Relationship.child_id == person_id
+            ).delete()
 
-        # Agregar nuevos hijos
-        for child_id in person_data.children_ids:
-            child = db.query(Person).filter(
-                Person.id == child_id,
-                Person.tree_id == tree_id
-            ).first()
+            if person_data.parent_id > 0:
+                replace_parent_relationship(tree_id, person_id, person_data.parent_id, db)
 
-            if not child:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Hijo con ID {child_id} no encontrado"
-                )
-            
-            db.add(Relationship(
-                tree_id = tree_id,
-                child_id = child_id,
-                parent_id = person_id
-            ))
-    
-    db.commit()
-    db.refresh(person)
-    
-    return person
+        if person_data.children_ids is not None:
+            replace_children_relationships(tree_id, person_id, person_data.children_ids, db)
+
+        db.flush()
+        enforce_root_rules_after_mutation(tree, tree_id, db)
+
+        db.commit()
+        db.refresh(person)
+        return person
+    except Exception:
+        db.rollback()
+        raise
 
 @router.delete("/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_person(
@@ -259,17 +310,14 @@ def delete_person(
     Eliminar una persona.
     Esto también eliminará todas sus relaciones (CASCADE).
     """
-    verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
     
-    person = db.query(Person).filter(
-        Person.id == person_id,
-        Person.tree_id == tree_id
-    ).first()
-    
-    if not person:
+    person = get_tree_person_or_404(tree_id, person_id, db)
+
+    if tree.root_person_id == person_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Persona no encontrada"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No puedes eliminar la persona raíz mientras siga definida como raíz del árbol"
         )
     
     db.delete(person)

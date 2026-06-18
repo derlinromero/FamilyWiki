@@ -15,6 +15,7 @@ class TreeResponse(BaseModel):
     user_id: int
     name: str
     share_token: str
+    root_person_id: int | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -25,8 +26,21 @@ class TreeListResponse(BaseModel):
     """Respuesta resumida para listar árboles (sin share_token por seguridad)"""
     id: int
     name: str
+    root_person_id: int | None = None
     created_at: datetime
     updated_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class TreeRootUpdate(BaseModel):
+    """Datos para definir la raíz del árbol"""
+    root_person_id: int
+
+
+class TreeBranchSummary(BaseModel):
+    """Resumen de una rama principal del árbol"""
+    person_id: int
+    name: str
+    descendants_count: int
