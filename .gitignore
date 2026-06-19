@@ -31,3 +31,9 @@ frontend/.env
 .settings/
 *.sublime-workspace
 *.sublime-project
+
+# ========================
+# Tooling local
+# ========================
+.codex/
+.opencode/
