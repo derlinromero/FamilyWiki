@@ -8,7 +8,6 @@ import BranchPage from './BranchPage';
 const apiMocks = vi.hoisted(() => ({
     getPublicBranch: vi.fn(),
     saveBranchDraft: vi.fn(),
-    getBranchPreview: vi.fn(),
 }));
 
 vi.mock('../services/api', () => apiMocks);
@@ -25,15 +24,16 @@ function renderBranchPage(token = 'token-123') {
     );
 }
 
-describe('BranchPage phase 3', () => {
+describe('BranchPage phase 5', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.stubGlobal('confirm', vi.fn(() => true));
     });
 
-    it('renders branch welcome information', async () => {
+    it('renders branch welcome information and guided form', async () => {
         apiMocks.getPublicBranch.mockResolvedValue({
             data: {
-                token: 'token-123',
+                token: 'token-welcome',
                 status: 'draft',
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
@@ -41,12 +41,12 @@ describe('BranchPage phase 3', () => {
             },
         });
 
-        renderBranchPage('token-123');
+        renderBranchPage('token-welcome');
 
         expect(await screen.findByText('Estamos completando la familia de Carlos Pérez')).toBeInTheDocument();
         expect(screen.getByText('Árbol: Árbol QA')).toBeInTheDocument();
-        expect(screen.getByText('draft')).toBeInTheDocument();
-        expect(screen.getByText('Borrador de la rama')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Formulario guiado' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Vista previa editable' })).toBeInTheDocument();
         expect(apiMocks.getPublicBranch).toHaveBeenCalledTimes(1);
     });
 
@@ -61,10 +61,10 @@ describe('BranchPage phase 3', () => {
         expect(screen.getByText('Link inválido o expirado')).toBeInTheDocument();
     });
 
-    it('saves the full draft payload', async () => {
+    it('adds a child from the guided form and saves the full draft payload', async () => {
         apiMocks.getPublicBranch.mockResolvedValue({
             data: {
-                token: 'token-123',
+                token: 'token-save',
                 status: 'draft',
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
@@ -73,64 +73,121 @@ describe('BranchPage phase 3', () => {
         });
         apiMocks.saveBranchDraft.mockResolvedValue({
             data: {
-                token: 'token-123',
+                token: 'token-save',
                 status: 'draft',
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
                 draft: {
-                    persons: [{ local_key: '1', name: 'Ana Pérez' }],
-                    relationships: [{ parent_key: null, child_key: '1' }],
+                    persons: [{ local_key: 'generated-key', name: 'Ana Pérez' }],
+                    relationships: [{ parent_key: null, child_key: 'generated-key' }],
                 },
             },
         });
-        apiMocks.getBranchPreview.mockResolvedValue({
-            data: {
-                root: {
-                    local_key: null,
-                    name: 'Carlos Pérez',
-                    children: [{ local_key: '1', name: 'Ana Pérez', children: [] }],
-                },
-                warnings: [],
-            },
-        });
 
-        renderBranchPage('token-123');
+        const randomUuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('generated-key');
 
-        const editor = await screen.findByLabelText('Editor de borrador');
-        fireEvent.change(editor, {
-            target: {
-                value: JSON.stringify(
-                    {
-                        persons: [{ local_key: '1', name: 'Ana Pérez' }],
-                        relationships: [{ parent_key: null, child_key: '1' }],
-                    },
-                    null,
-                    2
-                ),
-            },
-        });
+        renderBranchPage('token-save');
 
-        fireEvent.click(screen.getByText('Guardar borrador'));
+        const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
+        fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        expect(await screen.findByText('Tienes cambios sin guardar.')).toBeInTheDocument();
+        expect(screen.getAllByText('Ana Pérez').length).toBeGreaterThan(0);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
 
         await waitFor(() => {
-            expect(apiMocks.saveBranchDraft).toHaveBeenCalledWith('token-123', {
-                persons: [{ local_key: '1', name: 'Ana Pérez' }],
-                relationships: [{ parent_key: null, child_key: '1' }],
+            expect(apiMocks.saveBranchDraft).toHaveBeenCalledWith('token-save', {
+                persons: [{ local_key: 'generated-key', name: 'Ana Pérez' }],
+                relationships: [{ parent_key: null, child_key: 'generated-key' }],
             });
         });
 
         expect(await screen.findByText('Borrador guardado.')).toBeInTheDocument();
+        randomUuidSpy.mockRestore();
+    });
 
-        fireEvent.click(screen.getByText('Ver vista previa'));
+    it('edits and deletes nodes from the editable preview', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-preview',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: {
+                    persons: [
+                        { local_key: 'child-1', name: 'Ana Pérez' },
+                        { local_key: 'grandchild-1', name: 'Luis Pérez' },
+                    ],
+                    relationships: [
+                        { parent_key: null, child_key: 'child-1' },
+                        { parent_key: 'child-1', child_key: 'grandchild-1' },
+                    ],
+                },
+            },
+        });
 
-        expect(await screen.findByText('Vista previa')).toBeInTheDocument();
-        expect(screen.getAllByText((content) => content.includes('Ana Pérez')).length).toBeGreaterThan(0);
+        renderBranchPage('token-preview');
+
+        await screen.findByText('Estamos completando la familia de Carlos Pérez');
+        fireEvent.click(screen.getByRole('button', { name: 'Vista previa editable' }));
+
+        expect(await screen.findByText((content) => content.includes('Luis Pérez'))).toBeInTheDocument();
+
+        fireEvent.click(screen.getAllByRole('button', { name: 'Editar nombre' })[0]);
+        fireEvent.change(screen.getByLabelText('Editar nombre de Ana Pérez'), {
+            target: { value: 'Ana Gómez' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+        expect(await screen.findByText((content) => content.includes('Ana Gómez'))).toBeInTheDocument();
+        expect(screen.getByText('Tienes cambios sin guardar.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getAllByRole('button', { name: 'Eliminar' })[0]);
+
+        await waitFor(() => {
+            expect(screen.queryByText('Ana Gómez')).not.toBeInTheDocument();
+            expect(screen.queryByText('Luis Pérez')).not.toBeInTheDocument();
+        });
+        expect(globalThis.confirm).toHaveBeenCalled();
+    });
+
+    it('blocks duplicate names under the same parent before saving', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-duplicate',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: { persons: [], relationships: [] },
+            },
+        });
+
+        const randomUuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID')
+            .mockReturnValueOnce('child-1')
+            .mockReturnValueOnce('child-2');
+
+        renderBranchPage('token-duplicate');
+
+        const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
+        fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        fireEvent.change(screen.getByPlaceholderText('Nombre de hijo/a de Carlos Pérez'), {
+            target: { value: 'Ana Pérez' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        expect(await screen.findByText('No se permiten nombres duplicados bajo el mismo padre.')).toBeInTheDocument();
+        expect(apiMocks.saveBranchDraft).not.toHaveBeenCalled();
+        randomUuidSpy.mockRestore();
     });
 
     it('shows read only state for published branches', async () => {
         apiMocks.getPublicBranch.mockResolvedValue({
             data: {
-                token: 'token-123',
+                token: 'token-readonly',
                 status: 'published',
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
@@ -140,9 +197,9 @@ describe('BranchPage phase 3', () => {
 
         renderBranchPage('token-readonly');
 
-        const editor = await screen.findByLabelText('Editor de borrador');
-        expect(editor.readOnly).toBe(true);
+        await screen.findByText('Estamos completando la familia de Carlos Pérez');
         expect(screen.getByText('Esta rama está en solo lectura.')).toBeInTheDocument();
-        expect(screen.getByText('Guardar borrador')).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Agregar hijo' })).toBeDisabled();
     });
 });
