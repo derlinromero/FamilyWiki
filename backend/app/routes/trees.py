@@ -1,10 +1,14 @@
 from collections import defaultdict, deque
+from io import StringIO
+import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 from typing import List
 from datetime import datetime, UTC
 import uuid
+import re
 
 from database import get_db
 from app.utils.auth import get_current_user
@@ -61,6 +65,44 @@ def get_reachable_person_ids(root_person_id: int, children_map: dict[int, list[i
         queue.extend(children_map.get(person_id, []))
 
     return reachable
+
+
+def sanitize_export_filename(name: str) -> str:
+    normalized = unicodedata.normalize("NFD", name.strip())
+    ascii_name = normalized.encode("ascii", "ignore").decode("ascii")
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", ascii_name)
+    return cleaned.strip("._") or "arbol"
+
+
+def build_tree_export_text(root_person_id: int, people_by_id: dict[int, Person], children_map: dict[int, list[int]]) -> str:
+    if root_person_id not in people_by_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La raíz configurada ya no existe en el árbol"
+        )
+
+    output = StringIO()
+    visited: set[int] = set()
+
+    def write_person(person_id: int, depth: int):
+        if person_id in visited:
+            return
+
+        visited.add(person_id)
+        person = people_by_id[person_id]
+        prefix = "" if depth == 0 else f"{'  ' * (depth - 1)}- "
+        output.write(f"{prefix}{person.name}\n")
+
+        child_ids = sorted(
+            children_map.get(person_id, []),
+            key=lambda child_id: (people_by_id[child_id].name.lower(), child_id)
+        )
+        for child_id in child_ids:
+            if child_id in people_by_id:
+                write_person(child_id, depth + 1)
+
+    write_person(root_person_id, 0)
+    return output.getvalue().rstrip()
 
 @router.get("", response_model=List[TreeListResponse])
 def get_user_trees(
@@ -253,3 +295,35 @@ def get_tree_branches(
         )
 
     return summaries
+
+
+@router.get("/{tree_id}/export.txt", response_class=PlainTextResponse)
+def export_tree_as_text(
+    tree_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
+
+    if not tree.root_person_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Define una raíz antes de exportar el árbol"
+        )
+
+    persons = db.query(Person).filter(Person.tree_id == tree_id).all()
+    if not persons:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El árbol no tiene personas para exportar"
+        )
+
+    people_by_id = {person.id: person for person in persons}
+    children_map = build_children_map(tree_id, db)
+    export_text = build_tree_export_text(tree.root_person_id, people_by_id, children_map)
+
+    filename = f"{sanitize_export_filename(tree.name)}.txt"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"'
+    }
+    return PlainTextResponse(export_text, headers=headers)

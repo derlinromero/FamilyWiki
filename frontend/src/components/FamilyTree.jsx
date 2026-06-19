@@ -1,34 +1,61 @@
-import { useCallback, useMemo } from "react";
-import { ReactFlow, Controls, Background, MiniMap, useNodesState, useEdgesState, Handle, Position } from '@xyflow/react';
+import {
+    forwardRef,
+    useCallback,
+    useEffect,
+    useImperativeHandle,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
+import {
+    Background,
+    Controls,
+    Handle,
+    MiniMap,
+    Position,
+    ReactFlow,
+    getViewportForBounds,
+    useEdgesState,
+    useNodesState,
+} from '@xyflow/react';
+import { toPng } from 'html-to-image';
+import jsPDF from 'jspdf';
 import '@xyflow/react/dist/style.css';
 
-// Componente personalizado para cada nodo (persona)
 const PersonNode = ({ data }) => {
     const getGenderColor = (gender) => {
         switch (gender) {
-            case 'male': return 'bg-blue-100 border-blue-400';
-            case 'female': return 'bg-pink-100 border-pink-400';
-            case 'other': return 'bg-purple-100 border-purple-400';
-            default: return 'bg-gray-100 border-gray-400';
+            case 'male':
+                return 'bg-blue-100 border-blue-400';
+            case 'female':
+                return 'bg-pink-100 border-pink-400';
+            case 'other':
+                return 'bg-purple-100 border-purple-400';
+            default:
+                return 'bg-gray-100 border-gray-400';
         }
     };
 
     const getGenderIcon = (gender) => {
         switch (gender) {
-            case 'male': return '♂';
-            case 'female': return '♀';
-            case 'other': return '⚧';
-            default: return '?';
+            case 'male':
+                return '♂';
+            case 'female':
+                return '♀';
+            case 'other':
+                return '⚧';
+            default:
+                return '?';
         }
     };
 
     const isRoot = !data.parent_id;
 
     return (
-        <div className={`px-4 py-3 rounded-lg shadow-lg border-2 cursor-pointer transition-all hover:shadow-xl ${isRoot ? 'border-yellow-400 ring-2 ring-yellow-300' : getGenderColor(data.gender)}`}
-        onClick={data.onClick}
+        <div
+            className={`px-4 py-3 rounded-lg shadow-lg border-2 cursor-pointer transition-all hover:shadow-xl ${isRoot ? 'border-yellow-400 ring-2 ring-yellow-300' : getGenderColor(data.gender)}`}
+            onClick={data.onClick}
         >
-            {/* Handle para PADRE (entrada) */}
             {!isRoot && (
                 <Handle
                     id="parent"
@@ -38,7 +65,6 @@ const PersonNode = ({ data }) => {
                 />
             )}
 
-            {/* Handle para HIJOS (salida) */}
             <Handle
                 id="children"
                 type="source"
@@ -68,49 +94,46 @@ const PersonNode = ({ data }) => {
     );
 };
 
-// Tipos de nodos personalizados
 const nodeTypes = {
     person: PersonNode,
 };
 
-const FamilyTree = ({ persons, onPersonClick }) => {
-    // Función para calcular posiciones automáticas en el árbol
-    const calculateTreeLayout = useCallback((persons) => {
+const FamilyTree = forwardRef(({ persons, onPersonClick }, ref) => {
+    const wrapperRef = useRef(null);
+    const [reactFlowInstance, setReactFlowInstance] = useState(null);
+
+    const calculateTreeLayout = useCallback((treePersons) => {
         const nodes = [];
         const edges = [];
 
-        // Agrupar personas por generación (nivel)
         const getGeneration = (personId, visited = new Set()) => {
-            if (visited.has(personId)) return 0; // Evitar bucles
+            if (visited.has(personId)) return 0;
             visited.add(personId);
 
-            const person = persons.find(p => p.id === personId);
+            const person = treePersons.find((candidate) => candidate.id === personId);
             if (!person || !person.parent_id) return 0;
 
             return 1 + getGeneration(person.parent_id, visited);
         };
-        
-        // Calcular generación para cada persona
-        const personsWithGeneration = persons.map(person => ({
+
+        const personsWithGeneration = treePersons.map((person) => ({
             ...person,
-            generation: getGeneration(person.id)
+            generation: getGeneration(person.id),
         }));
 
-        // Agrupar por generación
         const generations = {};
-        personsWithGeneration.forEach(person => {
+        personsWithGeneration.forEach((person) => {
             if (!generations[person.generation]) {
                 generations[person.generation] = [];
             }
             generations[person.generation].push(person);
         });
 
-        // Crear nodos con posiciones
         const horizontalSpacing = 250;
         const verticalSpacing = 150;
 
-        Object.keys(generations).forEach(gen => {
-            const genNumber = parseInt(gen);
+        Object.keys(generations).forEach((gen) => {
+            const genNumber = parseInt(gen, 10);
             const personsInGen = generations[gen];
             const genWidth = personsInGen.length * horizontalSpacing;
             const startX = -genWidth / 2;
@@ -132,7 +155,6 @@ const FamilyTree = ({ persons, onPersonClick }) => {
                     },
                 });
 
-                // Crear edges (conexiones) de padre a hijo
                 if (person.parent_id) {
                     edges.push({
                         id: `edge${person.parent_id}-${person.id}`,
@@ -159,25 +181,72 @@ const FamilyTree = ({ persons, onPersonClick }) => {
     const [nodes, setNodes, onNodesChange] = useNodesState(layoutNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(layoutEdges);
 
-    // Actualizar nodos cuando cambien las personas
-    useMemo(() => {
+    useEffect(() => {
         const { nodes: newNodes, edges: newEdges } = calculateTreeLayout(persons);
         setNodes(newNodes);
         setEdges(newEdges);
     }, [persons, calculateTreeLayout, setNodes, setEdges]);
 
+    useImperativeHandle(ref, () => ({
+        async exportAsPdf(fileName = 'family-tree.pdf') {
+            if (!wrapperRef.current || nodes.length === 0) {
+                throw new Error('No hay datos suficientes para exportar el árbol');
+            }
+
+            const viewportElement = wrapperRef.current.querySelector('.react-flow__viewport');
+            if (!viewportElement) {
+                throw new Error('No se encontró la vista del grafo para exportar');
+            }
+
+            if (!reactFlowInstance) {
+                throw new Error('La instancia del grafo todavía no está lista para exportar');
+            }
+
+            const bounds = reactFlowInstance.getNodesBounds(nodes);
+            const padding = 80;
+            const width = Math.max(Math.ceil(bounds.width + padding * 2), 1200);
+            const height = Math.max(Math.ceil(bounds.height + padding * 2), 800);
+            const viewport = getViewportForBounds(bounds, width, height, 0.1, 1, 0.1);
+
+            const dataUrl = await toPng(viewportElement, {
+                backgroundColor: '#f9fafb',
+                width,
+                height,
+                pixelRatio: 2,
+                style: {
+                    width: `${width}px`,
+                    height: `${height}px`,
+                    transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+                    transformOrigin: '0 0',
+                },
+            });
+
+            const orientation = width >= height ? 'landscape' : 'portrait';
+            const pdf = new jsPDF({
+                orientation,
+                unit: 'px',
+                format: [width, height],
+                compress: true,
+            });
+
+            pdf.addImage(dataUrl, 'PNG', 0, 0, width, height, undefined, 'FAST');
+            pdf.save(fileName);
+        },
+    }), [nodes, reactFlowInstance]);
+
     return (
-        <div className="w-full h-[calc(100vh-200px)] bg-gray-50 rounded-lg border-2 border-gray-200">
+        <div ref={wrapperRef} className="w-full h-[calc(100vh-200px)] bg-gray-50 rounded-lg border-2 border-gray-200">
             <ReactFlow
                 nodes={nodes}
                 edges={edges}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 nodeTypes={nodeTypes}
+                onInit={setReactFlowInstance}
                 fitView
                 minZoom={0.1}
                 maxZoom={2}
-                defaultViewport={{ x:0, y:0, zoom: 0.8 }}
+                defaultViewport={{ x: 0, y: 0, zoom: 0.8 }}
                 attributionPosition="bottom-left"
             >
                 <Background color="#e5e7eb" gap={16} />
@@ -189,10 +258,14 @@ const FamilyTree = ({ persons, onPersonClick }) => {
                     nodeColor={(node) => {
                         const gender = node.data.gender;
                         switch (gender) {
-                            case 'male': return '#93c5fd';
-                            case 'female': return '#fbcfe8';
-                            case 'other': return '#d8b4fe';
-                            default: return '#d1d5db';
+                            case 'male':
+                                return '#93c5fd';
+                            case 'female':
+                                return '#fbcfe8';
+                            case 'other':
+                                return '#d8b4fe';
+                            default:
+                                return '#d1d5db';
                         }
                     }}
                     maskColor="rgba(0, 0, 0, 0.1)"
@@ -201,6 +274,8 @@ const FamilyTree = ({ persons, onPersonClick }) => {
             </ReactFlow>
         </div>
     );
-};
+});
 
-export default FamilyTree
+FamilyTree.displayName = 'FamilyTree';
+
+export default FamilyTree;

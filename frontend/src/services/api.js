@@ -63,6 +63,9 @@ export const lockBranchLink = (treeId, rootPersonId) =>
 export const unlockBranchLink = (treeId, rootPersonId) =>
     api.post(`/trees/${treeId}/branches/${rootPersonId}/unlock`);
 
+export const exportTreeAsText = (treeId) =>
+    api.get(`/trees/${treeId}/export.txt`, { responseType: 'blob' });
+
 // ================================================================================
 // PERSONS
 // ================================================================================

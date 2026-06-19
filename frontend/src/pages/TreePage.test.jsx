@@ -1,3 +1,4 @@
+import { forwardRef, useImperativeHandle } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi, describe, it, beforeEach, expect } from 'vitest';
@@ -5,7 +6,12 @@ import { vi, describe, it, beforeEach, expect } from 'vitest';
 import TreePage from './TreePage';
 
 vi.mock('../components/FamilyTree', () => ({
-    default: ({ persons }) => <div data-testid="family-tree">{persons.length} personas</div>,
+    default: forwardRef(({ persons }, ref) => {
+        useImperativeHandle(ref, () => ({
+            exportAsPdf: vi.fn().mockResolvedValue(undefined),
+        }));
+        return <div data-testid="family-tree">{persons.length} personas</div>;
+    }),
 }));
 
 vi.mock('../components/ShareModal', () => ({
@@ -19,6 +25,7 @@ const apiMocks = vi.hoisted(() => ({
     createOrRegenerateBranchLink: vi.fn(),
     lockBranchLink: vi.fn(),
     unlockBranchLink: vi.fn(),
+    exportTreeAsText: vi.fn(),
     createPerson: vi.fn(),
     updatePerson: vi.fn(),
     deletePerson: vi.fn(),
@@ -44,6 +51,10 @@ describe('TreePage phase 1', () => {
             clipboard: {
                 writeText: vi.fn(),
             },
+        });
+        Object.assign(URL, {
+            createObjectURL: vi.fn(() => 'blob:test'),
+            revokeObjectURL: vi.fn(),
         });
     });
 
@@ -189,5 +200,39 @@ describe('TreePage phase 1', () => {
             expect(apiMocks.lockBranchLink).toHaveBeenCalledWith('42', 2);
         });
         expect(await screen.findByText('Rama bloqueada para Hijo.')).toBeInTheDocument();
+    });
+
+    it('exports the current tree as text', async () => {
+        apiMocks.getTree.mockResolvedValue({
+            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
+        });
+        apiMocks.getTreePersons.mockResolvedValue({
+            data: [
+                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
+                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
+            ],
+        });
+        apiMocks.getTreeBranches.mockResolvedValue({ data: [] });
+        apiMocks.exportTreeAsText.mockResolvedValue({
+            data: new Blob(['Abuela\n- Hijo'], { type: 'text/plain' }),
+        });
+
+        const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL');
+        const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL');
+        const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+        renderTreePage();
+
+        await screen.findByText('Raíz actual');
+        fireEvent.click(screen.getByRole('button', { name: 'Exportar TXT' }));
+
+        await waitFor(() => {
+            expect(apiMocks.exportTreeAsText).toHaveBeenCalledWith('42');
+        });
+        expect(await screen.findByText('Exportación TXT lista.')).toBeInTheDocument();
+
+        createObjectURLSpy.mockRestore();
+        revokeObjectURLSpy.mockRestore();
+        clickSpy.mockRestore();
     });
 });
