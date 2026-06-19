@@ -101,8 +101,8 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(
             branches.json(),
             [
-                {"person_id": child_a.json()["id"], "name": "Hijo A", "descendants_count": 1},
-                {"person_id": child_b.json()["id"], "name": "Hijo B", "descendants_count": 0},
+                {"person_id": child_a.json()["id"], "name": "Hijo A", "descendants_count": 1, "branch_link": None},
+                {"person_id": child_b.json()["id"], "name": "Hijo B", "descendants_count": 0, "branch_link": None},
             ],
         )
 
@@ -182,8 +182,8 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(
             branches.json(),
             [
-                {"person_id": created_ids[0], "name": "Desc 1", "descendants_count": 7},
-                {"person_id": sibling.json()["id"], "name": "Rama Corta", "descendants_count": 0},
+                {"person_id": created_ids[0], "name": "Desc 1", "descendants_count": 7, "branch_link": None},
+                {"person_id": sibling.json()["id"], "name": "Rama Corta", "descendants_count": 0, "branch_link": None},
             ],
         )
 

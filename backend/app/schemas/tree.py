@@ -44,6 +44,8 @@ class TreeBranchSummary(BaseModel):
         id: int
         token: str
         status: str
+        published_at: datetime | None = None
+        locked_at: datetime | None = None
 
     """Resumen de una rama principal del árbol"""
     person_id: int

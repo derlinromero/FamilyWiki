@@ -13,6 +13,7 @@ class BranchLinkResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     published_at: datetime | None = None
+    locked_at: datetime | None = None
 
 
 class BranchPublicRootPerson(BaseModel):
