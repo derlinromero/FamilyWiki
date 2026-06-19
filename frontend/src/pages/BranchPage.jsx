@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
-import { getBranchPreview, getPublicBranch, saveBranchDraft } from '../services/api';
+import { getPublicBranch, saveBranchDraft } from '../services/api';
 
 const branchRequestCache = new Map();
 
@@ -12,16 +12,140 @@ function loadCachedBranch(token) {
     return branchRequestCache.get(token);
 }
 
+function createLocalKey() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `draft-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function normalizeName(name) {
+    return name.trim().replace(/\s+/g, ' ');
+}
+
+function buildNodesByParent(draft) {
+    const personsByKey = Object.fromEntries(draft.persons.map((person) => [person.local_key, person]));
+    const childrenByParent = new Map();
+
+    draft.relationships.forEach((relationship) => {
+        const parentKey = relationship.parent_key ?? null;
+        const nextChildren = childrenByParent.get(parentKey) || [];
+        const childPerson = personsByKey[relationship.child_key];
+        if (childPerson) {
+            nextChildren.push(childPerson);
+            childrenByParent.set(parentKey, nextChildren);
+        }
+    });
+
+    return { personsByKey, childrenByParent };
+}
+
+function buildPreviewTree(rootName, draft) {
+    const { personsByKey, childrenByParent } = buildNodesByParent(draft);
+
+    function buildNode(localKey = null) {
+        if (localKey === null) {
+            return {
+                local_key: null,
+                name: rootName,
+                children: (childrenByParent.get(null) || []).map((child) => buildNode(child.local_key)),
+            };
+        }
+
+        const person = personsByKey[localKey];
+        return {
+            local_key: localKey,
+            name: person.name,
+            children: (childrenByParent.get(localKey) || []).map((child) => buildNode(child.local_key)),
+        };
+    }
+
+    return buildNode(null);
+}
+
+function collectDuplicateWarnings(rootName, draft) {
+    const { personsByKey } = buildNodesByParent(draft);
+    const namesByParent = new Map();
+    const warnings = [];
+
+    draft.relationships.forEach((relationship) => {
+        const parentKey = relationship.parent_key ?? null;
+        const child = personsByKey[relationship.child_key];
+        if (!child) return;
+
+        const normalizedChildName = normalizeName(child.name).toLowerCase();
+        const seenNames = namesByParent.get(parentKey) || new Set();
+        if (seenNames.has(normalizedChildName)) {
+            const parentName = parentKey === null ? rootName : personsByKey[parentKey]?.name || 'este padre';
+            warnings.push(`Nombre duplicado bajo ${parentName}: ${child.name}`);
+        }
+        seenNames.add(normalizedChildName);
+        namesByParent.set(parentKey, seenNames);
+    });
+
+    return warnings;
+}
+
+function removeDraftSubtree(draft, rootKey) {
+    const childrenByParent = new Map();
+    draft.relationships.forEach((relationship) => {
+        const parentKey = relationship.parent_key ?? null;
+        const nextChildren = childrenByParent.get(parentKey) || [];
+        nextChildren.push(relationship.child_key);
+        childrenByParent.set(parentKey, nextChildren);
+    });
+
+    const pending = [rootKey];
+    const toDelete = new Set();
+
+    while (pending.length > 0) {
+        const currentKey = pending.pop();
+        if (toDelete.has(currentKey)) continue;
+        toDelete.add(currentKey);
+        (childrenByParent.get(currentKey) || []).forEach((childKey) => pending.push(childKey));
+    }
+
+    return {
+        persons: draft.persons.filter((person) => !toDelete.has(person.local_key)),
+        relationships: draft.relationships.filter(
+            (relationship) =>
+                !toDelete.has(relationship.child_key) &&
+                (relationship.parent_key === null || !toDelete.has(relationship.parent_key))
+        ),
+    };
+}
+
+function getParentOptions(rootPerson, draft) {
+    return [
+        { value: '__ROOT__', label: `${rootPerson.name} (raíz de la rama)` },
+        ...draft.persons.map((person) => ({ value: person.local_key, label: person.name })),
+    ];
+}
+
+function getInitialInterviewState(draft) {
+    return {
+        currentParentKey: null,
+        pendingParentKeys: draft.persons.map((person) => person.local_key),
+        completedParentKeys: [],
+    };
+}
+
 const BranchPage = () => {
     const { token } = useParams();
     const navigate = useNavigate();
     const [branch, setBranch] = useState(null);
-    const [draftText, setDraftText] = useState('');
-    const [preview, setPreview] = useState(null);
+    const [draft, setDraft] = useState({ persons: [], relationships: [] });
+    const [step, setStep] = useState('interview');
+    const [interviewState, setInterviewState] = useState(getInitialInterviewState({ persons: [] }));
+    const [selectedParent, setSelectedParent] = useState('__ROOT__');
+    const [newChildName, setNewChildName] = useState('');
+    const [editingKey, setEditingKey] = useState(null);
+    const [editingName, setEditingName] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const [saveMessage, setSaveMessage] = useState('');
+    const [dirty, setDirty] = useState(false);
 
     useEffect(() => {
         const loadBranch = async () => {
@@ -30,7 +154,8 @@ const BranchPage = () => {
                 setError('');
                 const response = await loadCachedBranch(token);
                 setBranch(response.data);
-                setDraftText(JSON.stringify(response.data.draft, null, 2));
+                setDraft(response.data.draft);
+                setInterviewState(getInitialInterviewState(response.data.draft));
             } catch (requestError) {
                 setError(
                     requestError?.response?.status === 404
@@ -45,21 +170,110 @@ const BranchPage = () => {
         loadBranch();
     }, [token]);
 
+    useEffect(() => {
+        setSelectedParent(interviewState.currentParentKey ?? '__ROOT__');
+    }, [interviewState.currentParentKey]);
+
+    const isReadOnly = branch?.status === 'published' || branch?.status === 'locked';
+    const previewTree = useMemo(
+        () => branch ? buildPreviewTree(branch.root_person.name, draft) : null,
+        [branch, draft]
+    );
+    const duplicateWarnings = useMemo(
+        () => branch ? collectDuplicateWarnings(branch.root_person.name, draft) : [],
+        [branch, draft]
+    );
+    const hasValidationIssues = duplicateWarnings.length > 0;
+    const parentOptions = useMemo(
+        () => branch ? getParentOptions(branch.root_person, draft) : [],
+        [branch, draft]
+    );
+    const { personsByKey, childrenByParent } = useMemo(
+        () => buildNodesByParent(draft),
+        [draft]
+    );
+
+    const currentParentName = selectedParent === '__ROOT__'
+        ? branch?.root_person?.name
+        : personsByKey[selectedParent]?.name;
+
+    const currentChildren = selectedParent === '__ROOT__'
+        ? (childrenByParent.get(null) || [])
+        : (childrenByParent.get(selectedParent) || []);
+
+    const updateDraft = (updater) => {
+        setDraft((currentDraft) => {
+            const nextDraft = typeof updater === 'function' ? updater(currentDraft) : updater;
+            return nextDraft;
+        });
+        setDirty(true);
+        setSaveMessage('');
+        setError('');
+    };
+
+    const moveInterviewToNextParent = (fallbackParentKey = null) => {
+        setInterviewState((currentState) => {
+            const currentKey = currentState.currentParentKey;
+            const completedParentKeys = currentKey === null
+                ? currentState.completedParentKeys
+                : Array.from(new Set([...currentState.completedParentKeys, currentKey]));
+            const pendingParentKeys = currentState.pendingParentKeys.filter((key) => key !== currentKey);
+            const nextParentKey = pendingParentKeys[0] ?? fallbackParentKey ?? null;
+
+            return {
+                currentParentKey: nextParentKey,
+                pendingParentKeys,
+                completedParentKeys,
+            };
+        });
+    };
+
+    const handleAddChild = () => {
+        const normalizedName = normalizeName(newChildName);
+        if (!normalizedName) {
+            setError('Escribe un nombre válido antes de agregar un hijo.');
+            return;
+        }
+
+        const parentKey = selectedParent === '__ROOT__' ? null : selectedParent;
+        const siblingNames = draft.relationships
+            .filter((relationship) => relationship.parent_key === parentKey)
+            .map((relationship) => personsByKey[relationship.child_key]?.name || '')
+            .map((name) => normalizeName(name).toLowerCase());
+
+        if (siblingNames.includes(normalizedName.toLowerCase())) {
+            setError('No se permiten nombres duplicados bajo el mismo padre.');
+            return;
+        }
+
+        const newKey = createLocalKey();
+        updateDraft((currentDraft) => ({
+            persons: [...currentDraft.persons, { local_key: newKey, name: normalizedName }],
+            relationships: [...currentDraft.relationships, { parent_key: parentKey, child_key: newKey }],
+        }));
+        setInterviewState((currentState) => ({
+            ...currentState,
+            pendingParentKeys: currentState.pendingParentKeys.includes(newKey)
+                ? currentState.pendingParentKeys
+                : [...currentState.pendingParentKeys, newKey],
+        }));
+        setNewChildName('');
+    };
+
     const handleSaveDraft = async () => {
         try {
             setSaving(true);
             setSaveMessage('');
             setError('');
 
-            const parsedDraft = JSON.parse(draftText);
-            const response = await saveBranchDraft(token, parsedDraft);
+            const response = await saveBranchDraft(token, draft);
             setBranch(response.data);
-            setDraftText(JSON.stringify(response.data.draft, null, 2));
+            setDraft(response.data.draft);
+            setInterviewState(getInitialInterviewState(response.data.draft));
+            setDirty(false);
             setSaveMessage('Borrador guardado.');
         } catch (requestError) {
-            if (requestError instanceof SyntaxError) {
-                setError('El borrador no es un JSON válido.');
-            } else if (requestError?.response?.status === 409) {
+            if (requestError?.response?.status === 409) {
                 setError('Esta rama está en solo lectura y ya no permite cambios.');
             } else {
                 setError(requestError?.response?.data?.detail || 'No se pudo guardar el borrador.');
@@ -69,30 +283,159 @@ const BranchPage = () => {
         }
     };
 
-    const handleLoadPreview = async () => {
-        try {
-            setError('');
-            const response = await getBranchPreview(token);
-            setPreview(response.data);
-        } catch (requestError) {
-            setError(requestError?.response?.data?.detail || 'No se pudo cargar la vista previa.');
+    const handleInterviewParentChange = (value) => {
+        setSelectedParent(value);
+        setInterviewState((currentState) => ({
+            ...currentState,
+            currentParentKey: value === '__ROOT__' ? null : value,
+        }));
+    };
+
+    const handleMarkParentComplete = () => {
+        moveInterviewToNextParent();
+    };
+
+    const handleStartEditing = (node) => {
+        setEditingKey(node.local_key);
+        setEditingName(node.name);
+    };
+
+    const handleSaveNodeName = (localKey) => {
+        const normalizedName = normalizeName(editingName);
+        if (!normalizedName) {
+            setError('El nombre no puede estar vacío.');
+            return;
         }
+
+        const relationship = draft.relationships.find((item) => item.child_key === localKey);
+        const parentKey = relationship?.parent_key ?? null;
+        const siblingNames = draft.relationships
+            .filter((item) => item.parent_key === parentKey && item.child_key !== localKey)
+            .map((item) => personsByKey[item.child_key]?.name || '')
+            .map((name) => normalizeName(name).toLowerCase());
+
+        if (siblingNames.includes(normalizedName.toLowerCase())) {
+            setError('No se permiten nombres duplicados bajo el mismo padre.');
+            return;
+        }
+
+        updateDraft((currentDraft) => ({
+            ...currentDraft,
+            persons: currentDraft.persons.map((person) => (
+                person.local_key === localKey
+                    ? { ...person, name: normalizedName }
+                    : person
+            )),
+        }));
+        setEditingKey(null);
+        setEditingName('');
+    };
+
+    const handleDeleteNode = (localKey) => {
+        const personName = personsByKey[localKey]?.name || 'esta persona';
+        const shouldDelete = window.confirm(
+            `Se eliminará ${personName} y todo su subárbol. Esta acción afecta a todos sus descendientes del borrador.`
+        );
+        if (!shouldDelete) {
+            return;
+        }
+
+        updateDraft((currentDraft) => removeDraftSubtree(currentDraft, localKey));
+        setInterviewState((currentState) => ({
+            currentParentKey: currentState.currentParentKey === localKey ? null : currentState.currentParentKey,
+            pendingParentKeys: currentState.pendingParentKeys.filter((key) => key !== localKey),
+            completedParentKeys: currentState.completedParentKeys.filter((key) => key !== localKey),
+        }));
+    };
+
+    const handleAddChildFromPreview = (parentKey) => {
+        setStep('interview');
+        setInterviewState((currentState) => ({
+            ...currentState,
+            currentParentKey: parentKey,
+        }));
+        setSelectedParent(parentKey ?? '__ROOT__');
     };
 
     const renderPreviewNode = (node, depth = 0) => (
-        <div key={`${node.local_key ?? 'root'}-${depth}`} className={depth > 0 ? 'ml-4 mt-2' : ''}>
-            <div className="rounded-lg bg-stone-50 border border-stone-200 px-3 py-2">
-                {depth > 0 ? '• ' : ''}{node.name}
+        <div key={`${node.local_key ?? 'root'}-${depth}`} className={depth > 0 ? 'ml-4 mt-3' : ''}>
+            <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                    <div className="min-w-0 flex-1">
+                        {editingKey === node.local_key && node.local_key !== null ? (
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                                <input
+                                    value={editingName}
+                                    onChange={(event) => setEditingName(event.target.value)}
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
+                                    aria-label={`Editar nombre de ${node.name}`}
+                                />
+                                <div className="flex gap-2">
+                                    <button
+                                        onClick={() => handleSaveNodeName(node.local_key)}
+                                        className="rounded-xl bg-stone-900 px-4 py-2 text-sm text-white transition hover:bg-stone-700"
+                                    >
+                                        Guardar
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            setEditingKey(null);
+                                            setEditingName('');
+                                        }}
+                                        className="rounded-xl border border-stone-300 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
+                                    >
+                                        Cancelar
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div>
+                                <p className="text-base font-semibold text-stone-900">
+                                    {depth > 0 ? '• ' : ''}{node.name}
+                                </p>
+                                {node.local_key === null && (
+                                    <p className="mt-1 text-sm text-stone-500">Raíz de la rama</p>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                        {!isReadOnly && (
+                            <button
+                                onClick={() => handleAddChildFromPreview(node.local_key)}
+                                className="rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
+                            >
+                                Agregar hijo
+                            </button>
+                        )}
+                        {!isReadOnly && node.local_key !== null && editingKey !== node.local_key && (
+                            <button
+                                onClick={() => handleStartEditing(node)}
+                                className="rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
+                            >
+                                Editar nombre
+                            </button>
+                        )}
+                        {!isReadOnly && node.local_key !== null && (
+                            <button
+                                onClick={() => handleDeleteNode(node.local_key)}
+                                className="rounded-xl border border-red-200 px-3 py-2 text-sm text-red-700 transition hover:bg-red-50"
+                            >
+                                Eliminar
+                            </button>
+                        )}
+                    </div>
+                </div>
             </div>
+
             {node.children?.length > 0 && (
-                <div className="mt-2 space-y-2">
+                <div className="mt-3 space-y-2">
                     {node.children.map((child) => renderPreviewNode(child, depth + 1))}
                 </div>
             )}
         </div>
     );
-
-    const isReadOnly = branch?.status === 'published' || branch?.status === 'locked';
 
     if (loading) {
         return (
@@ -105,7 +448,7 @@ const BranchPage = () => {
         );
     }
 
-    if (error) {
+    if (error && !branch) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-stone-100 p-4">
                 <div className="max-w-md w-full rounded-2xl bg-white shadow-lg p-8 text-center">
@@ -125,7 +468,7 @@ const BranchPage = () => {
 
     return (
         <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#fef3c7,_#fafaf9_55%)] text-stone-900">
-            <main className="max-w-3xl mx-auto px-4 py-16">
+            <main className="max-w-4xl mx-auto px-4 py-16">
                 <section className="rounded-[28px] bg-white/90 backdrop-blur shadow-xl border border-amber-100 p-8 md:p-10">
                     <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 text-amber-900 px-3 py-1 text-sm font-medium mb-5">
                         Rama asignada
@@ -148,59 +491,163 @@ const BranchPage = () => {
                         </div>
                     </div>
 
-                    <div className="rounded-2xl border border-stone-200 p-5 bg-stone-50 mb-6">
-                        <p className="font-medium text-stone-900 mb-2">Borrador de la rama</p>
-                        <p className="text-sm text-stone-600 mb-4">
-                            En esta fase el borrador se edita como JSON estructurado y se guarda por reemplazo completo.
-                        </p>
-                        <textarea
-                            value={draftText}
-                            onChange={(event) => setDraftText(event.target.value)}
-                            readOnly={isReadOnly}
-                            className="w-full min-h-72 rounded-xl border border-stone-300 bg-white px-4 py-3 font-mono text-sm text-stone-800"
-                            aria-label="Editor de borrador"
-                        />
-                        <div className="flex flex-wrap gap-3 mt-4">
-                            <button
-                                onClick={handleSaveDraft}
-                                disabled={saving || isReadOnly}
-                                className="px-5 py-2.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 transition disabled:opacity-50"
-                            >
-                                {saving ? 'Guardando...' : 'Guardar borrador'}
-                            </button>
-                            <button
-                                onClick={handleLoadPreview}
-                                className="px-5 py-2.5 rounded-lg border border-stone-300 text-stone-800 hover:bg-stone-100 transition"
-                            >
-                                Ver vista previa
-                            </button>
+                    <div className="mb-6 flex flex-wrap gap-3">
+                        <button
+                            onClick={() => setStep('interview')}
+                            className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
+                                step === 'interview'
+                                    ? 'bg-stone-900 text-white'
+                                    : 'border border-stone-300 text-stone-700 hover:bg-stone-100'
+                            }`}
+                        >
+                            Formulario guiado
+                        </button>
+                        <button
+                            onClick={() => setStep('preview')}
+                            className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
+                                step === 'preview'
+                                    ? 'bg-stone-900 text-white'
+                                    : 'border border-stone-300 text-stone-700 hover:bg-stone-100'
+                            }`}
+                        >
+                            Vista previa editable
+                        </button>
+                    </div>
+
+                    {step === 'interview' && (
+                        <div className="rounded-2xl border border-stone-200 p-5 bg-stone-50 mb-6">
+                            <div className="flex flex-col gap-2 mb-5">
+                                <p className="font-medium text-stone-900">Formulario guiado</p>
+                                <p className="text-sm text-stone-600">
+                                    Agrega descendientes por persona y guarda el borrador cuando termines este paso.
+                                </p>
+                            </div>
+
+                            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+                                <div>
+                                    <label className="block text-sm text-stone-600 mb-2" htmlFor="branch-parent-selector">
+                                        Persona que estamos completando
+                                    </label>
+                                    <select
+                                        id="branch-parent-selector"
+                                        value={selectedParent}
+                                        onChange={(event) => handleInterviewParentChange(event.target.value)}
+                                        disabled={isReadOnly}
+                                        className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
+                                    >
+                                        {parentOptions.map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <button
+                                    onClick={handleMarkParentComplete}
+                                    disabled={isReadOnly}
+                                    className="rounded-xl border border-stone-300 px-4 py-3 text-sm text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
+                                >
+                                    No tiene más hijos
+                                </button>
+                            </div>
+
+                            <div className="mt-5 rounded-2xl border border-amber-100 bg-white px-4 py-4">
+                                <p className="text-sm text-stone-500 mb-1">Persona actual</p>
+                                <p className="text-xl font-semibold">{currentParentName}</p>
+                            </div>
+
+                            <div className="mt-5 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+                                <input
+                                    value={newChildName}
+                                    onChange={(event) => setNewChildName(event.target.value)}
+                                    placeholder={`Nombre de hijo/a de ${currentParentName || 'esta persona'}`}
+                                    disabled={isReadOnly}
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
+                                />
+                                <button
+                                    onClick={handleAddChild}
+                                    disabled={isReadOnly}
+                                    className="rounded-xl bg-stone-900 px-5 py-3 text-white transition hover:bg-stone-700 disabled:opacity-50"
+                                >
+                                    Agregar hijo
+                                </button>
+                            </div>
+
+                            <div className="mt-5">
+                                <p className="text-sm font-medium text-stone-700 mb-3">Hijos registrados aquí</p>
+                                {currentChildren.length === 0 ? (
+                                    <p className="text-sm text-stone-500">Todavía no hay hijos agregados para esta persona.</p>
+                                ) : (
+                                    <div className="flex flex-wrap gap-2">
+                                        {currentChildren.map((child) => (
+                                            <span
+                                                key={child.local_key}
+                                                className="rounded-full border border-stone-200 bg-white px-3 py-1 text-sm text-stone-700"
+                                            >
+                                                {child.name}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
+                    )}
+
+                    {step === 'preview' && previewTree && (
+                        <div className="rounded-2xl border border-stone-200 p-5 bg-white mb-6">
+                            <div className="flex flex-col gap-2 mb-5">
+                                <p className="font-medium text-stone-900">Vista previa editable</p>
+                                <p className="text-sm text-stone-600">
+                                    Revisa la jerarquía, corrige nombres, agrega hijos o elimina subárboles completos.
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                {renderPreviewNode(previewTree)}
+                            </div>
+                        </div>
+                    )}
+
+                    {hasValidationIssues && (
+                        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                            <p className="font-medium text-amber-900 mb-2">Advertencias que debes corregir</p>
+                            <ul className="list-disc ml-5 text-sm text-amber-800">
+                                {duplicateWarnings.map((warning) => (
+                                    <li key={warning}>{warning}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
+                    {error && branch && (
+                        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                            {error}
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button
+                            onClick={handleSaveDraft}
+                            disabled={saving || isReadOnly || hasValidationIssues}
+                            className="px-5 py-2.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 transition disabled:opacity-50"
+                        >
+                            {saving ? 'Guardando...' : 'Guardar borrador'}
+                        </button>
+                        <button
+                            onClick={() => setStep(step === 'interview' ? 'preview' : 'interview')}
+                            className="px-5 py-2.5 rounded-lg border border-stone-300 text-stone-800 hover:bg-stone-100 transition"
+                        >
+                            {step === 'interview' ? 'Ver vista previa' : 'Volver al formulario'}
+                        </button>
                         {isReadOnly && (
-                            <p className="text-sm text-amber-800 mt-3">
+                            <p className="text-sm text-amber-800">
                                 Esta rama está en solo lectura.
                             </p>
                         )}
-                        {saveMessage && <p className="text-sm text-emerald-700 mt-3">{saveMessage}</p>}
+                        {!isReadOnly && dirty && !saveMessage && (
+                            <p className="text-sm text-stone-500">Tienes cambios sin guardar.</p>
+                        )}
+                        {saveMessage && <p className="text-sm text-emerald-700">{saveMessage}</p>}
                     </div>
-
-                    {preview && (
-                        <div className="rounded-2xl border border-stone-200 p-5 bg-white">
-                            <p className="font-medium text-stone-900 mb-4">Vista previa</p>
-                            <div className="space-y-2">
-                                {renderPreviewNode(preview.root)}
-                            </div>
-                            {preview.warnings?.length > 0 && (
-                                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                                    <p className="font-medium text-amber-900 mb-2">Advertencias</p>
-                                    <ul className="list-disc ml-5 text-sm text-amber-800">
-                                        {preview.warnings.map((warning) => (
-                                            <li key={warning}>{warning}</li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            )}
-                        </div>
-                    )}
                 </section>
             </main>
         </div>
