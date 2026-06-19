@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
-import { getPublicBranch, saveBranchDraft } from '../services/api';
+import { getPublicBranch, publishBranch, saveBranchDraft } from '../services/api';
 
 const branchRequestCache = new Map();
 
@@ -143,8 +143,10 @@ const BranchPage = () => {
     const [editingName, setEditingName] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [publishing, setPublishing] = useState(false);
     const [error, setError] = useState('');
     const [saveMessage, setSaveMessage] = useState('');
+    const [publishMessage, setPublishMessage] = useState('');
     const [dirty, setDirty] = useState(false);
 
     useEffect(() => {
@@ -208,6 +210,7 @@ const BranchPage = () => {
         });
         setDirty(true);
         setSaveMessage('');
+        setPublishMessage('');
         setError('');
     };
 
@@ -272,6 +275,7 @@ const BranchPage = () => {
             setInterviewState(getInitialInterviewState(response.data.draft));
             setDirty(false);
             setSaveMessage('Borrador guardado.');
+            setPublishMessage('');
         } catch (requestError) {
             if (requestError?.response?.status === 409) {
                 setError('Esta rama está en solo lectura y ya no permite cambios.');
@@ -280,6 +284,31 @@ const BranchPage = () => {
             }
         } finally {
             setSaving(false);
+        }
+    };
+
+    const handlePublishBranch = async () => {
+        try {
+            setPublishing(true);
+            setSaveMessage('');
+            setPublishMessage('');
+            setError('');
+
+            const response = await publishBranch(token);
+            setBranch(response.data);
+            setDraft(response.data.draft);
+            setInterviewState(getInitialInterviewState(response.data.draft));
+            setDirty(false);
+            setStep('preview');
+            setPublishMessage('Rama publicada correctamente.');
+        } catch (requestError) {
+            if (requestError?.response?.status === 409) {
+                setError(requestError?.response?.data?.detail || 'Esta rama ya no se puede publicar.');
+            } else {
+                setError(requestError?.response?.data?.detail || 'No se pudo publicar la rama.');
+            }
+        } finally {
+            setPublishing(false);
         }
     };
 
@@ -494,6 +523,7 @@ const BranchPage = () => {
                     <div className="mb-6 flex flex-wrap gap-3">
                         <button
                             onClick={() => setStep('interview')}
+                            disabled={isReadOnly}
                             className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
                                 step === 'interview'
                                     ? 'bg-stone-900 text-white'
@@ -633,6 +663,13 @@ const BranchPage = () => {
                             {saving ? 'Guardando...' : 'Guardar borrador'}
                         </button>
                         <button
+                            onClick={handlePublishBranch}
+                            disabled={publishing || saving || isReadOnly || hasValidationIssues || dirty || draft.persons.length === 0}
+                            className="px-5 py-2.5 rounded-lg bg-emerald-700 text-white hover:bg-emerald-600 transition disabled:opacity-50"
+                        >
+                            {publishing ? 'Publicando...' : 'Publicar rama'}
+                        </button>
+                        <button
                             onClick={() => setStep(step === 'interview' ? 'preview' : 'interview')}
                             className="px-5 py-2.5 rounded-lg border border-stone-300 text-stone-800 hover:bg-stone-100 transition"
                         >
@@ -647,6 +684,7 @@ const BranchPage = () => {
                             <p className="text-sm text-stone-500">Tienes cambios sin guardar.</p>
                         )}
                         {saveMessage && <p className="text-sm text-emerald-700">{saveMessage}</p>}
+                        {publishMessage && <p className="text-sm text-emerald-700">{publishMessage}</p>}
                     </div>
                 </section>
             </main>

@@ -11,6 +11,8 @@ from sqlalchemy.pool import StaticPool
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.models.branch_link import BranchLink
+from app.models.person import Person
+from app.models.relationship import Relationship
 from app.models.user import User
 from app.utils.auth import get_current_user
 from database import Base, get_db
@@ -180,6 +182,65 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         )
         self.assertEqual(put_response.status_code, 409, put_response.text)
         self.assertIn("ya no permite cambios", put_response.json()["detail"])
+
+    def test_publish_branch_creates_final_persons_and_relationships(self):
+        tree, _, child, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {"local_key": "a", "name": "Ana"},
+                {"local_key": "b", "name": "Luis"},
+            ],
+            "relationships": [
+                {"parent_key": None, "child_key": "a"},
+                {"parent_key": "a", "child_key": "b"},
+            ],
+        }
+
+        save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+
+        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        self.assertEqual(publish_response.status_code, 200, publish_response.text)
+        self.assertEqual(publish_response.json()["status"], "published")
+        self.assertEqual(publish_response.json()["draft"], payload)
+
+        with self.SessionLocal() as db:
+            branch_link = db.query(BranchLink).filter(BranchLink.id == branch["id"]).first()
+            self.assertEqual(branch_link.status, "published")
+            self.assertIsNotNone(branch_link.published_at)
+
+            persons = db.query(Person).filter(Person.tree_id == tree["id"]).all()
+            self.assertEqual(sorted(person.name for person in persons), ["Abuela", "Ana", "Hijo", "Luis"])
+
+            relationships = db.query(Relationship).filter(Relationship.tree_id == tree["id"]).all()
+            pairs = sorted((relationship.parent.name, relationship.child.name) for relationship in relationships)
+            self.assertEqual(pairs, [("Abuela", "Hijo"), ("Ana", "Luis"), ("Hijo", "Ana")])
+
+    def test_reject_publish_for_empty_branch(self):
+        _, _, _, branch = self.create_branch_link()
+
+        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        self.assertEqual(publish_response.status_code, 422, publish_response.text)
+        self.assertIn("al menos un descendiente", publish_response.json()["detail"])
+
+    def test_reject_publish_when_branch_root_already_has_real_children(self):
+        tree, _, child, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {"local_key": "a", "name": "Ana"},
+            ],
+            "relationships": [
+                {"parent_key": None, "child_key": "a"},
+            ],
+        }
+        save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+
+        self.create_person(tree["id"], "Pedro", parent_id=child["id"])
+
+        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        self.assertEqual(publish_response.status_code, 409, publish_response.text)
+        self.assertIn("ya existen descendientes en el árbol final", publish_response.json()["detail"])
 
 
 if __name__ == "__main__":

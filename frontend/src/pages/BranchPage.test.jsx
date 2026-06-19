@@ -7,6 +7,7 @@ import BranchPage from './BranchPage';
 
 const apiMocks = vi.hoisted(() => ({
     getPublicBranch: vi.fn(),
+    publishBranch: vi.fn(),
     saveBranchDraft: vi.fn(),
 }));
 
@@ -201,5 +202,72 @@ describe('BranchPage phase 5', () => {
         expect(screen.getByText('Esta rama está en solo lectura.')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Agregar hijo' })).toBeDisabled();
+    });
+
+    it('publishes a saved branch and switches to read only preview', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-publish',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: {
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    relationships: [{ parent_key: null, child_key: 'child-1' }],
+                },
+            },
+        });
+        apiMocks.publishBranch.mockResolvedValue({
+            data: {
+                token: 'token-publish',
+                status: 'published',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: {
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    relationships: [{ parent_key: null, child_key: 'child-1' }],
+                },
+            },
+        });
+
+        renderBranchPage('token-publish');
+
+        await screen.findByText('Estamos completando la familia de Carlos Pérez');
+        fireEvent.click(screen.getByRole('button', { name: 'Publicar rama' }));
+
+        await waitFor(() => {
+            expect(apiMocks.publishBranch).toHaveBeenCalledWith('token-publish');
+        });
+
+        expect(await screen.findByText('Rama publicada correctamente.')).toBeInTheDocument();
+        expect(screen.getByText('Esta rama está en solo lectura.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Publicar rama' })).toBeDisabled();
+    });
+
+    it('keeps publish disabled when the branch is empty or has unsaved changes', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-publish-state',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: { persons: [], relationships: [] },
+            },
+        });
+
+        const randomUuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('child-1');
+
+        renderBranchPage('token-publish-state');
+
+        expect(await screen.findByRole('button', { name: 'Publicar rama' })).toBeDisabled();
+
+        fireEvent.change(screen.getByPlaceholderText('Nombre de hijo/a de Carlos Pérez'), {
+            target: { value: 'Ana Pérez' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        expect(screen.getByRole('button', { name: 'Publicar rama' })).toBeDisabled();
+        randomUuidSpy.mockRestore();
     });
 });

@@ -3,11 +3,13 @@ from collections import defaultdict, deque
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.sql import func
 
 from app.models.branch_draft_person import BranchDraftPerson
 from app.models.branch_draft_relationship import BranchDraftRelationship
 from app.models.branch_link import BranchLink
 from app.models.person import Person
+from app.models.relationship import Relationship
 from app.models.tree import Tree
 from app.models.user import User
 from app.routes.trees import build_children_map, get_owned_tree_or_404
@@ -246,6 +248,41 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
         )
 
 
+def _validate_branch_publishable(branch_link: BranchLink, payload: BranchDraftPayload, db: Session) -> None:
+    _validate_branch_is_writable(branch_link)
+    _validate_branch_draft_payload(payload)
+
+    if not payload.persons:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="La rama debe tener al menos un descendiente antes de publicar",
+        )
+
+    root_person = db.query(Person).filter(Person.id == branch_link.root_person_id).first()
+    if not root_person:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La persona raíz de esta rama ya no existe",
+        )
+
+    existing_children = (
+        db.query(Relationship)
+        .filter(
+            Relationship.tree_id == branch_link.tree_id,
+            Relationship.parent_id == branch_link.root_person_id,
+        )
+        .first()
+    )
+    if existing_children:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "No se puede publicar esta rama porque ya existen descendientes en el árbol final "
+                "bajo esta persona. Revísala desde el panel de administrador."
+            ),
+        )
+
+
 @router.post("/trees/{tree_id}/branches/{root_person_id}/link", response_model=BranchLinkResponse)
 def create_or_regenerate_branch_link(
     tree_id: int,
@@ -409,3 +446,78 @@ def get_branch_preview(
     payload = _serialize_branch_draft(branch_link)
     _validate_branch_draft_payload(payload)
     return _build_preview(root_person.name, payload)
+
+
+@router.post("/branches/{token}/publish", response_model=BranchPublicResponse)
+def publish_branch(
+    token: str,
+    db: Session = Depends(get_db),
+):
+    branch_link = _get_branch_link_by_token_or_404(token, db)
+    payload = _serialize_branch_draft(branch_link)
+    _validate_branch_publishable(branch_link, payload, db)
+
+    published_persons_by_key: dict[str, Person] = {}
+    draft_persons = sorted(branch_link.draft_persons, key=lambda person: person.id)
+    root_relationships = [
+        relationship
+        for relationship in branch_link.draft_relationships
+        if relationship.parent_type == "branch_root"
+    ]
+    nested_relationships = [
+        relationship
+        for relationship in branch_link.draft_relationships
+        if relationship.parent_type == "draft_person"
+    ]
+
+    for draft_person in draft_persons:
+        person = Person(
+            tree_id=branch_link.tree_id,
+            name=draft_person.name,
+            gender=None,
+        )
+        db.add(person)
+        db.flush()
+        published_persons_by_key[draft_person.local_key] = person
+
+    for relationship in root_relationships:
+        child_person = published_persons_by_key[relationship.child_draft_person.local_key]
+        db.add(
+            Relationship(
+                tree_id=branch_link.tree_id,
+                parent_id=branch_link.root_person_id,
+                child_id=child_person.id,
+            )
+        )
+
+    for relationship in nested_relationships:
+        parent_key = relationship.parent_draft_person.local_key
+        child_key = relationship.child_draft_person.local_key
+        db.add(
+            Relationship(
+                tree_id=branch_link.tree_id,
+                parent_id=published_persons_by_key[parent_key].id,
+                child_id=published_persons_by_key[child_key].id,
+            )
+        )
+
+    branch_link.status = "published"
+    branch_link.published_at = func.now()
+    db.commit()
+
+    refreshed_branch = _get_branch_link_by_token_or_404(token, db)
+    tree = db.query(Tree).filter(Tree.id == refreshed_branch.tree_id).first()
+    root_person = db.query(Person).filter(Person.id == refreshed_branch.root_person_id).first()
+    if not tree or not root_person:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La rama asociada a este link ya no está disponible",
+        )
+
+    return BranchPublicResponse(
+        token=refreshed_branch.token,
+        status=refreshed_branch.status,
+        tree_name=tree.name,
+        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name),
+        draft=_serialize_branch_draft(refreshed_branch),
+    )

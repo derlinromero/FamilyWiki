@@ -87,4 +87,7 @@ export const saveBranchDraft = (token, payload) =>
 export const getBranchPreview = (token) =>
     api.get(`/branches/${token}/preview`);
 
+export const publishBranch = (token) =>
+    api.post(`/branches/${token}/publish`);
+
 export default api;
