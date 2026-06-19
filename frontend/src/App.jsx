@@ -6,6 +6,7 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import TreePage from './pages/TreePage';
 import SharedTreePage from './pages/SharedTreePage';
+import BranchPage from './pages/BranchPage';
 
 function App() {
   return (
@@ -18,6 +19,7 @@ function App() {
 
           {/* Ruta PÚBLICA para árboles compartidos */}
           <Route path="/share/:shareToken" element={<SharedTreePage />} />
+          <Route path="/branch/:token" element={<BranchPage />} />
 
           {/* Rutas privadas (requieren login) */}
           <Route

@@ -36,6 +36,11 @@ class Tree(Base):
         back_populates="tree",
         cascade="all, delete-orphan"
         )
+    branch_links = relationship(
+        "BranchLink",
+        back_populates="tree",
+        cascade="all, delete-orphan"
+    )
 
     root_person = relationship(
         "Person",

@@ -12,6 +12,7 @@ from app.models.user import User
 from app.models.tree import Tree
 from app.models.person import Person
 from app.models.relationship import Relationship
+from app.models.branch_link import BranchLink
 from app.schemas.tree import (
     TreeCreate,
     TreeUpdate,
@@ -224,15 +225,28 @@ def get_tree_branches(
         Person.id.in_(direct_children_ids)
     ).all()
     person_names = {person_id: name for person_id, name in persons}
+    branch_links = db.query(BranchLink).filter(
+        BranchLink.tree_id == tree_id,
+        BranchLink.root_person_id.in_(direct_children_ids)
+    ).all()
+    branch_links_by_root = {branch_link.root_person_id: branch_link for branch_link in branch_links}
 
     summaries: list[TreeBranchSummary] = []
     for child_id in direct_children_ids:
+        branch_link = branch_links_by_root.get(child_id)
         descendants_count = max(0, len(get_reachable_person_ids(child_id, children_map)) - 1)
         summaries.append(
             TreeBranchSummary(
                 person_id=child_id,
                 name=person_names.get(child_id, "Desconocido"),
-                descendants_count=descendants_count
+                descendants_count=descendants_count,
+                branch_link=(
+                    TreeBranchSummary.BranchLinkSummary(
+                        id=branch_link.id,
+                        token=branch_link.token,
+                        status=branch_link.status,
+                    ) if branch_link else None
+                ),
             )
         )
 

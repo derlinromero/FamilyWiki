@@ -16,6 +16,7 @@ const apiMocks = vi.hoisted(() => ({
     getTree: vi.fn(),
     getTreePersons: vi.fn(),
     getTreeBranches: vi.fn(),
+    createOrRegenerateBranchLink: vi.fn(),
     createPerson: vi.fn(),
     updatePerson: vi.fn(),
     deletePerson: vi.fn(),
@@ -37,6 +38,11 @@ function renderTreePage() {
 describe('TreePage phase 1', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        Object.assign(navigator, {
+            clipboard: {
+                writeText: vi.fn(),
+            },
+        });
     });
 
     it('renders current root and main branches', async () => {
@@ -90,5 +96,49 @@ describe('TreePage phase 1', () => {
 
         expect(await screen.findByText('Solo la persona raíz puede quedar sin padre')).toBeInTheDocument();
         expect(apiMocks.createPerson).not.toHaveBeenCalled();
+    });
+
+    it('generates and copies a private branch link', async () => {
+        apiMocks.getTree.mockResolvedValue({
+            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
+        });
+        apiMocks.getTreePersons.mockResolvedValue({
+            data: [
+                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
+                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
+            ],
+        });
+        apiMocks.getTreeBranches
+            .mockResolvedValueOnce({
+                data: [{ person_id: 2, name: 'Hijo', descendants_count: 0, branch_link: null }],
+            })
+            .mockResolvedValueOnce({
+                data: [{
+                    person_id: 2,
+                    name: 'Hijo',
+                    descendants_count: 0,
+                    branch_link: { id: 9, token: 'abc123', status: 'draft' },
+                }],
+            });
+        apiMocks.createOrRegenerateBranchLink.mockResolvedValue({
+            data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'draft' },
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Ramas principales');
+        fireEvent.click(screen.getByRole('button', { name: 'Generar link' }));
+
+        await waitFor(() => {
+            expect(apiMocks.createOrRegenerateBranchLink).toHaveBeenCalledWith('42', 2);
+        });
+        expect(await screen.findByText('Link listo para Hijo.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Copiar link' }));
+
+        await waitFor(() => {
+            expect(navigator.clipboard.writeText).toHaveBeenCalledWith('http://localhost:3000/branch/abc123');
+        });
+        expect(await screen.findByText('Link copiado para Hijo.')).toBeInTheDocument();
     });
 });

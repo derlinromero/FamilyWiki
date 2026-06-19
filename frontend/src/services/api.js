@@ -54,6 +54,9 @@ export const setTreeRoot = (treeId, rootPersonId) =>
 export const getTreeBranches = (treeId) =>
     api.get(`/trees/${treeId}/branches`);
 
+export const createOrRegenerateBranchLink = (treeId, rootPersonId) =>
+    api.post(`/trees/${treeId}/branches/${rootPersonId}/link`);
+
 // ================================================================================
 // PERSONS
 // ================================================================================
@@ -74,5 +77,8 @@ export const deletePerson = (treeId, personId) =>
 // ================================================================================
 export const getSharedTree = (shareToken) =>
     api.get(`/share/${shareToken}`);
+
+export const getPublicBranch = (token) =>
+    api.get(`/branches/${token}`);
 
 export default api;

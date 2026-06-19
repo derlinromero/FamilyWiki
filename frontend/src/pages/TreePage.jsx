@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
     createPerson,
+    createOrRegenerateBranchLink,
     deletePerson,
     getTree,
     getTreeBranches,
@@ -21,8 +22,11 @@ const TreePage = () => {
     const [branches, setBranches] = useState([]);
     const [loading, setLoading] = useState(true);
     const [settingRoot, setSettingRoot] = useState(false);
+    const [branchActionPersonId, setBranchActionPersonId] = useState(null);
     const [rootSelection, setRootSelection] = useState('');
     const [rootError, setRootError] = useState('');
+    const [branchActionError, setBranchActionError] = useState('');
+    const [branchActionSuccess, setBranchActionSuccess] = useState('');
 
     const [showAddModal, setShowAddModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
@@ -307,6 +311,40 @@ const TreePage = () => {
         }
     };
 
+    const getBranchPublicUrl = (token) => `${window.location.origin}/branch/${token}`;
+
+    const handleGenerateBranchLink = async (branch) => {
+        setBranchActionPersonId(branch.person_id);
+        setBranchActionError('');
+        setBranchActionSuccess('');
+        try {
+            await createOrRegenerateBranchLink(treeId, branch.person_id);
+            await loadTreeData();
+            setBranchActionSuccess(`Link listo para ${branch.name}.`);
+        } catch (error) {
+            console.error('Error generating branch link:', error);
+            setBranchActionError(error.response?.data?.detail || 'No se pudo generar el link de la rama');
+        } finally {
+            setBranchActionPersonId(null);
+        }
+    };
+
+    const handleCopyBranchLink = async (branch) => {
+        if (!branch.branch_link?.token) {
+            return;
+        }
+
+        setBranchActionError('');
+        setBranchActionSuccess('');
+        try {
+            await navigator.clipboard.writeText(getBranchPublicUrl(branch.branch_link.token));
+            setBranchActionSuccess(`Link copiado para ${branch.name}.`);
+        } catch (error) {
+            console.error('Error copying branch link:', error);
+            setBranchActionError('No se pudo copiar el link al portapapeles');
+        }
+    };
+
     if (loading) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -410,6 +448,16 @@ const TreePage = () => {
 
                     <div className="bg-white rounded-lg shadow p-5">
                         <h2 className="text-lg font-semibold text-gray-800 mb-3">Ramas principales</h2>
+                        {branchActionError && (
+                            <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 mb-3">
+                                {branchActionError}
+                            </div>
+                        )}
+                        {branchActionSuccess && (
+                            <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3 mb-3">
+                                {branchActionSuccess}
+                            </div>
+                        )}
                         {!tree?.root_person_id ? (
                             <p className="text-sm text-gray-500">Define la raíz para identificar las ramas principales.</p>
                         ) : branches.length === 0 ? (
@@ -423,10 +471,31 @@ const TreePage = () => {
                                             <p className="text-sm text-gray-500">
                                                 {branch.descendants_count} descendiente{branch.descendants_count === 1 ? '' : 's'} debajo de esta rama
                                             </p>
+                                            <p className="text-xs text-gray-500 mt-1">
+                                                Estado: {branch.branch_link?.status || 'sin link'}
+                                            </p>
                                         </div>
-                                        <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-full">
-                                            Persona #{branch.person_id}
-                                        </span>
+                                        <div className="flex items-center gap-2 flex-wrap justify-end">
+                                            <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-full">
+                                                Persona #{branch.person_id}
+                                            </span>
+                                            <button
+                                                onClick={() => handleGenerateBranchLink(branch)}
+                                                disabled={branchActionPersonId === branch.person_id}
+                                                className="px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-medium hover:bg-amber-700 disabled:opacity-50"
+                                            >
+                                                {branchActionPersonId === branch.person_id
+                                                    ? 'Generando...'
+                                                    : branch.branch_link ? 'Regenerar link' : 'Generar link'}
+                                            </button>
+                                            <button
+                                                onClick={() => handleCopyBranchLink(branch)}
+                                                disabled={!branch.branch_link?.token}
+                                                className="px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                            >
+                                                Copiar link
+                                            </button>
+                                        </div>
                                     </div>
                                 ))}
                             </div>
