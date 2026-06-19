@@ -20,8 +20,35 @@ class BranchPublicRootPerson(BaseModel):
     name: str
 
 
+class BranchDraftPersonInput(BaseModel):
+    local_key: str
+    name: str
+
+
+class BranchDraftRelationshipInput(BaseModel):
+    parent_key: str | None = None
+    child_key: str
+
+
+class BranchDraftPayload(BaseModel):
+    persons: list[BranchDraftPersonInput]
+    relationships: list[BranchDraftRelationshipInput]
+
+
+class BranchPreviewNode(BaseModel):
+    local_key: str | None = None
+    name: str
+    children: list["BranchPreviewNode"]
+
+
+class BranchPreviewResponse(BaseModel):
+    root: BranchPreviewNode
+    warnings: list[str]
+
+
 class BranchPublicResponse(BaseModel):
     token: str
     status: str
     tree_name: str
     root_person: BranchPublicRootPerson
+    draft: BranchDraftPayload

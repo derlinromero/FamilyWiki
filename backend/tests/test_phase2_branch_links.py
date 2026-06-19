@@ -111,6 +111,7 @@ class Phase2BranchLinksTests(unittest.TestCase):
                 "status": "draft",
                 "tree_name": "Tree Test",
                 "root_person": {"id": child["id"], "name": "Hijo"},
+                "draft": {"persons": [], "relationships": []},
             },
         )
 

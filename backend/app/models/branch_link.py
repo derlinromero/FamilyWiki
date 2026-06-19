@@ -28,3 +28,13 @@ class BranchLink(Base):
 
     tree = relationship("Tree", back_populates="branch_links")
     root_person = relationship("Person")
+    draft_persons = relationship(
+        "BranchDraftPerson",
+        back_populates="branch_link",
+        cascade="all, delete-orphan",
+    )
+    draft_relationships = relationship(
+        "BranchDraftRelationship",
+        back_populates="branch_link",
+        cascade="all, delete-orphan",
+    )
