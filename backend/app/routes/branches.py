@@ -1,18 +1,33 @@
 import secrets
+from collections import defaultdict, deque
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
+from app.models.branch_draft_person import BranchDraftPerson
+from app.models.branch_draft_relationship import BranchDraftRelationship
 from app.models.branch_link import BranchLink
 from app.models.person import Person
 from app.models.tree import Tree
 from app.models.user import User
 from app.routes.trees import build_children_map, get_owned_tree_or_404
-from app.schemas.branch import BranchLinkResponse, BranchPublicResponse, BranchPublicRootPerson
+from app.schemas.branch import (
+    BranchDraftPayload,
+    BranchDraftPersonInput,
+    BranchDraftRelationshipInput,
+    BranchLinkResponse,
+    BranchPreviewNode,
+    BranchPreviewResponse,
+    BranchPublicResponse,
+    BranchPublicRootPerson,
+)
 from app.utils.auth import get_current_user
 from database import get_db
 
 router = APIRouter(tags=["Branches"])
+
+EDITABLE_BRANCH_STATUSES = {"draft", "needs_fix"}
+READ_ONLY_BRANCH_STATUSES = {"published", "locked"}
 
 
 def _serialize_branch_link(branch_link: BranchLink, root_person_name: str) -> BranchLinkResponse:
@@ -27,6 +42,208 @@ def _serialize_branch_link(branch_link: BranchLink, root_person_name: str) -> Br
         updated_at=branch_link.updated_at,
         published_at=branch_link.published_at,
     )
+
+
+def _serialize_branch_draft(branch_link: BranchLink) -> BranchDraftPayload:
+    persons = sorted(branch_link.draft_persons, key=lambda person: person.id)
+    relationships = sorted(
+        branch_link.draft_relationships,
+        key=lambda relationship: (
+            0 if relationship.parent_type == "branch_root" else 1,
+            relationship.parent_draft_person.local_key if relationship.parent_draft_person else "",
+            relationship.child_draft_person.local_key,
+        ),
+    )
+
+    return BranchDraftPayload(
+        persons=[
+            BranchDraftPersonInput(local_key=person.local_key, name=person.name)
+            for person in persons
+        ],
+        relationships=[
+            BranchDraftRelationshipInput(
+                parent_key=relationship.parent_draft_person.local_key if relationship.parent_draft_person else None,
+                child_key=relationship.child_draft_person.local_key,
+            )
+            for relationship in relationships
+        ],
+    )
+
+
+def _get_branch_link_by_token_or_404(token: str, db: Session) -> BranchLink:
+    branch_link = (
+        db.query(BranchLink)
+        .options(
+            joinedload(BranchLink.draft_persons),
+            joinedload(BranchLink.draft_relationships).joinedload(BranchDraftRelationship.parent_draft_person),
+            joinedload(BranchLink.draft_relationships).joinedload(BranchDraftRelationship.child_draft_person),
+        )
+        .filter(BranchLink.token == token)
+        .first()
+    )
+    if not branch_link:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Link de rama inválido o expirado",
+        )
+    return branch_link
+
+
+def _validate_branch_is_writable(branch_link: BranchLink) -> None:
+    if branch_link.status in READ_ONLY_BRANCH_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Esta rama ya no permite cambios",
+        )
+    if branch_link.status not in EDITABLE_BRANCH_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El estado actual de la rama no permite guardar borradores",
+        )
+
+
+def _normalize_name(name: str) -> str:
+    return " ".join(name.strip().split())
+
+
+def _build_preview(root_name: str, payload: BranchDraftPayload) -> BranchPreviewResponse:
+    person_by_key = {person.local_key: person for person in payload.persons}
+    children_by_parent: dict[str | None, list[str]] = defaultdict(list)
+    for relationship in payload.relationships:
+        children_by_parent[relationship.parent_key].append(relationship.child_key)
+
+    def build_node(local_key: str | None) -> BranchPreviewNode:
+        if local_key is None:
+            return BranchPreviewNode(
+                local_key=None,
+                name=root_name,
+                children=[build_node(child_key) for child_key in children_by_parent.get(None, [])],
+            )
+        person = person_by_key[local_key]
+        return BranchPreviewNode(
+            local_key=local_key,
+            name=person.name,
+            children=[build_node(child_key) for child_key in children_by_parent.get(local_key, [])],
+        )
+
+    warnings: list[str] = []
+    seen_names_by_parent: dict[str | None, set[str]] = defaultdict(set)
+    for relationship in payload.relationships:
+        parent_key = relationship.parent_key
+        child_name = _normalize_name(person_by_key[relationship.child_key].name).lower()
+        if child_name in seen_names_by_parent[parent_key]:
+            warnings.append(
+                f"Nombre duplicado bajo el mismo padre: {person_by_key[relationship.child_key].name}"
+            )
+        seen_names_by_parent[parent_key].add(child_name)
+
+    return BranchPreviewResponse(root=build_node(None), warnings=warnings)
+
+
+def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
+    person_by_key: dict[str, BranchDraftPersonInput] = {}
+    normalized_name_by_key: dict[str, str] = {}
+    child_keys_with_parent: set[str] = set()
+    seen_relationships: set[tuple[str | None, str]] = set()
+    children_by_parent: dict[str | None, list[str]] = defaultdict(list)
+
+    for person in payload.persons:
+        normalized_name = _normalize_name(person.name)
+        if not person.local_key.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Cada persona del borrador debe tener local_key",
+            )
+        if not normalized_name:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Cada persona del borrador debe tener un nombre válido",
+            )
+        if person.local_key in person_by_key:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"local_key duplicado en borrador: {person.local_key}",
+            )
+        person_by_key[person.local_key] = person
+        normalized_name_by_key[person.local_key] = normalized_name.lower()
+
+    for relationship in payload.relationships:
+        parent_key = relationship.parent_key
+        child_key = relationship.child_key
+
+        if child_key not in person_by_key:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"child_key no existe en persons: {child_key}",
+            )
+        if parent_key is not None and parent_key not in person_by_key:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"parent_key no existe en persons: {parent_key}",
+            )
+        if parent_key == child_key:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Una persona no puede ser su propio padre en el borrador",
+            )
+
+        relationship_key = (parent_key, child_key)
+        if relationship_key in seen_relationships:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="No se permiten relaciones duplicadas en el borrador",
+            )
+        seen_relationships.add(relationship_key)
+
+        if child_key in child_keys_with_parent:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Cada persona del borrador solo puede tener un padre: {child_key}",
+            )
+        child_keys_with_parent.add(child_key)
+
+        siblings = children_by_parent[parent_key]
+        if any(normalized_name_by_key[sibling_key] == normalized_name_by_key[child_key] for sibling_key in siblings):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="No se permiten nombres duplicados bajo el mismo padre",
+            )
+        siblings.append(child_key)
+
+    for person_key in person_by_key:
+        if person_key not in child_keys_with_parent:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Persona sin relación padre-hijo en borrador: {person_key}",
+            )
+
+    incoming_count = {person_key: 0 for person_key in person_by_key}
+    for _, child_key in seen_relationships:
+        incoming_count[child_key] += 1
+
+    if any(count != 1 for count in incoming_count.values()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Cada persona del borrador debe aparecer exactamente una vez como hijo",
+        )
+
+    reachable: set[str] = set()
+    queue: deque[str] = deque(children_by_parent.get(None, []))
+    while queue:
+        current_key = queue.popleft()
+        if current_key in reachable:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Se detectó un ciclo en el borrador",
+            )
+        reachable.add(current_key)
+        queue.extend(children_by_parent.get(current_key, []))
+
+    if len(reachable) != len(person_by_key):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="El borrador contiene nodos desconectados o ciclos",
+        )
 
 
 @router.post("/trees/{tree_id}/branches/{root_person_id}/link", response_model=BranchLinkResponse)
@@ -91,12 +308,7 @@ def get_branch_by_token(
     token: str,
     db: Session = Depends(get_db),
 ):
-    branch_link = db.query(BranchLink).filter(BranchLink.token == token).first()
-    if not branch_link:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Link de rama inválido o expirado",
-        )
+    branch_link = _get_branch_link_by_token_or_404(token, db)
 
     tree = db.query(Tree).filter(Tree.id == branch_link.tree_id).first()
     root_person = db.query(Person).filter(Person.id == branch_link.root_person_id).first()
@@ -111,4 +323,89 @@ def get_branch_by_token(
         status=branch_link.status,
         tree_name=tree.name,
         root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name),
+        draft=_serialize_branch_draft(branch_link),
     )
+
+
+@router.put("/branches/{token}/draft", response_model=BranchPublicResponse)
+def save_branch_draft(
+    token: str,
+    payload: BranchDraftPayload,
+    db: Session = Depends(get_db),
+):
+    branch_link = _get_branch_link_by_token_or_404(token, db)
+    _validate_branch_is_writable(branch_link)
+    _validate_branch_draft_payload(payload)
+
+    root_person = db.query(Person).filter(Person.id == branch_link.root_person_id).first()
+    tree = db.query(Tree).filter(Tree.id == branch_link.tree_id).first()
+    if not root_person or not tree:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La rama asociada a este link ya no está disponible",
+        )
+
+    existing_draft_person_ids = [draft_person.id for draft_person in branch_link.draft_persons]
+    db.query(BranchDraftRelationship).filter(
+        BranchDraftRelationship.branch_link_id == branch_link.id
+    ).delete(synchronize_session=False)
+    if existing_draft_person_ids:
+        db.query(BranchDraftPerson).filter(
+            BranchDraftPerson.id.in_(existing_draft_person_ids)
+        ).delete(synchronize_session=False)
+    db.flush()
+    db.expunge_all()
+
+    branch_link = _get_branch_link_by_token_or_404(token, db)
+
+    draft_persons_by_key: dict[str, BranchDraftPerson] = {}
+    for person in payload.persons:
+        draft_person = BranchDraftPerson(
+            branch_link_id=branch_link.id,
+            local_key=person.local_key,
+            name=_normalize_name(person.name),
+        )
+        db.add(draft_person)
+        db.flush()
+        draft_persons_by_key[person.local_key] = draft_person
+
+    for relationship in payload.relationships:
+        parent_key = relationship.parent_key
+        db.add(
+            BranchDraftRelationship(
+                branch_link_id=branch_link.id,
+                parent_type="branch_root" if parent_key is None else "draft_person",
+                parent_draft_person_id=(
+                    None if parent_key is None else draft_persons_by_key[parent_key].id
+                ),
+                child_draft_person_id=draft_persons_by_key[relationship.child_key].id,
+            )
+        )
+
+    db.commit()
+    refreshed_branch = _get_branch_link_by_token_or_404(token, db)
+    return BranchPublicResponse(
+        token=refreshed_branch.token,
+        status=refreshed_branch.status,
+        tree_name=tree.name,
+        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name),
+        draft=_serialize_branch_draft(refreshed_branch),
+    )
+
+
+@router.get("/branches/{token}/preview", response_model=BranchPreviewResponse)
+def get_branch_preview(
+    token: str,
+    db: Session = Depends(get_db),
+):
+    branch_link = _get_branch_link_by_token_or_404(token, db)
+    root_person = db.query(Person).filter(Person.id == branch_link.root_person_id).first()
+    if not root_person:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La rama asociada a este link ya no está disponible",
+        )
+
+    payload = _serialize_branch_draft(branch_link)
+    _validate_branch_draft_payload(payload)
+    return _build_preview(root_person.name, payload)

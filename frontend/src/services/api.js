@@ -81,4 +81,10 @@ export const getSharedTree = (shareToken) =>
 export const getPublicBranch = (token) =>
     api.get(`/branches/${token}`);
 
+export const saveBranchDraft = (token, payload) =>
+    api.put(`/branches/${token}/draft`, payload);
+
+export const getBranchPreview = (token) =>
+    api.get(`/branches/${token}/preview`);
+
 export default api;
