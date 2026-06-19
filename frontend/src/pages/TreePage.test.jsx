@@ -17,6 +17,8 @@ const apiMocks = vi.hoisted(() => ({
     getTreePersons: vi.fn(),
     getTreeBranches: vi.fn(),
     createOrRegenerateBranchLink: vi.fn(),
+    lockBranchLink: vi.fn(),
+    unlockBranchLink: vi.fn(),
     createPerson: vi.fn(),
     updatePerson: vi.fn(),
     deletePerson: vi.fn(),
@@ -117,11 +119,11 @@ describe('TreePage phase 1', () => {
                     person_id: 2,
                     name: 'Hijo',
                     descendants_count: 0,
-                    branch_link: { id: 9, token: 'abc123', status: 'draft' },
+                    branch_link: { id: 9, token: 'abc123', status: 'draft', published_at: null, locked_at: null },
                 }],
             });
         apiMocks.createOrRegenerateBranchLink.mockResolvedValue({
-            data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'draft' },
+            data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'draft', published_at: null, locked_at: null },
         });
 
         renderTreePage();
@@ -140,5 +142,52 @@ describe('TreePage phase 1', () => {
             expect(navigator.clipboard.writeText).toHaveBeenCalledWith('http://localhost:3000/branch/abc123');
         });
         expect(await screen.findByText('Link copiado para Hijo.')).toBeInTheDocument();
+    });
+
+    it('lets the admin review and lock a published branch', async () => {
+        apiMocks.getTree.mockResolvedValue({
+            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
+        });
+        apiMocks.getTreePersons.mockResolvedValue({
+            data: [
+                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
+                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
+            ],
+        });
+        apiMocks.getTreeBranches
+            .mockResolvedValueOnce({
+                data: [{
+                    person_id: 2,
+                    name: 'Hijo',
+                    descendants_count: 0,
+                    branch_link: { id: 9, token: 'abc123', status: 'published', published_at: '2026-06-19T10:00:00', locked_at: null },
+                }],
+            })
+            .mockResolvedValueOnce({
+                data: [{
+                    person_id: 2,
+                    name: 'Hijo',
+                    descendants_count: 0,
+                    branch_link: { id: 9, token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
+                }],
+            });
+        apiMocks.lockBranchLink.mockResolvedValue({
+            data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Ramas principales');
+        fireEvent.click(screen.getByRole('button', { name: 'Revisar rama' }));
+
+        expect(await screen.findByText('Editar Persona')).toBeInTheDocument();
+        expect(screen.getByDisplayValue('Hijo')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Bloquear' }));
+
+        await waitFor(() => {
+            expect(apiMocks.lockBranchLink).toHaveBeenCalledWith('42', 2);
+        });
+        expect(await screen.findByText('Rama bloqueada para Hijo.')).toBeInTheDocument();
     });
 });

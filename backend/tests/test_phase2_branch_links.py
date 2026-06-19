@@ -115,6 +115,50 @@ class Phase2BranchLinksTests(unittest.TestCase):
             },
         )
 
+    def test_regenerate_published_branch_keeps_published_status(self):
+        tree = self.create_tree()
+        root = self.create_person(tree["id"], "Abuela")
+        child = self.create_person(tree["id"], "Hijo", parent_id=root["id"])
+        self.set_root(tree["id"], root["id"])
+
+        create_response = self.client.post(f"/trees/{tree['id']}/branches/{child['id']}/link")
+        branch = create_response.json()
+        with self.SessionLocal() as db:
+            branch_link = db.query(BranchLink).filter(BranchLink.id == branch["id"]).first()
+            branch_link.status = "published"
+            db.commit()
+
+        regenerate_response = self.client.post(f"/trees/{tree['id']}/branches/{child['id']}/link")
+        self.assertEqual(regenerate_response.status_code, 200, regenerate_response.text)
+        self.assertEqual(regenerate_response.json()["status"], "published")
+
+    def test_lock_unlock_and_reject_regeneration_for_locked_branch(self):
+        tree = self.create_tree()
+        root = self.create_person(tree["id"], "Abuela")
+        child = self.create_person(tree["id"], "Hijo", parent_id=root["id"])
+        self.set_root(tree["id"], root["id"])
+
+        create_response = self.client.post(f"/trees/{tree['id']}/branches/{child['id']}/link")
+        branch = create_response.json()
+        with self.SessionLocal() as db:
+            branch_link = db.query(BranchLink).filter(BranchLink.id == branch["id"]).first()
+            branch_link.status = "published"
+            db.commit()
+
+        lock_response = self.client.post(f"/trees/{tree['id']}/branches/{child['id']}/lock")
+        self.assertEqual(lock_response.status_code, 200, lock_response.text)
+        self.assertEqual(lock_response.json()["status"], "locked")
+        self.assertIsNotNone(lock_response.json()["locked_at"])
+
+        regenerate_response = self.client.post(f"/trees/{tree['id']}/branches/{child['id']}/link")
+        self.assertEqual(regenerate_response.status_code, 409, regenerate_response.text)
+        self.assertIn("rama bloqueada", regenerate_response.json()["detail"])
+
+        unlock_response = self.client.post(f"/trees/{tree['id']}/branches/{child['id']}/unlock")
+        self.assertEqual(unlock_response.status_code, 200, unlock_response.text)
+        self.assertEqual(unlock_response.json()["status"], "published")
+        self.assertIsNone(unlock_response.json()["locked_at"])
+
     def test_reject_link_generation_for_non_direct_child(self):
         tree = self.create_tree()
         root = self.create_person(tree["id"], "Abuela")
@@ -149,6 +193,8 @@ class Phase2BranchLinksTests(unittest.TestCase):
                         "id": payload["id"],
                         "token": payload["token"],
                         "status": "draft",
+                        "published_at": None,
+                        "locked_at": None,
                     },
                 }
             ],

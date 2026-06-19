@@ -57,6 +57,12 @@ export const getTreeBranches = (treeId) =>
 export const createOrRegenerateBranchLink = (treeId, rootPersonId) =>
     api.post(`/trees/${treeId}/branches/${rootPersonId}/link`);
 
+export const lockBranchLink = (treeId, rootPersonId) =>
+    api.post(`/trees/${treeId}/branches/${rootPersonId}/lock`);
+
+export const unlockBranchLink = (treeId, rootPersonId) =>
+    api.post(`/trees/${treeId}/branches/${rootPersonId}/unlock`);
+
 // ================================================================================
 // PERSONS
 // ================================================================================

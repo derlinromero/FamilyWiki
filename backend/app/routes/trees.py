@@ -203,7 +203,7 @@ def set_tree_root(
     return tree
 
 
-@router.get("/{tree_id}/branches", response_model=List[TreeBranchSummary], response_model_exclude_none=True)
+@router.get("/{tree_id}/branches", response_model=List[TreeBranchSummary])
 def get_tree_branches(
     tree_id: int,
     current_user: User = Depends(get_current_user),
@@ -245,6 +245,8 @@ def get_tree_branches(
                         id=branch_link.id,
                         token=branch_link.token,
                         status=branch_link.status,
+                        published_at=branch_link.published_at,
+                        locked_at=branch_link.locked_at,
                     ) if branch_link else None
                 ),
             )

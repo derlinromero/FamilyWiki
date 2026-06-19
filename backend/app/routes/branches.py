@@ -43,7 +43,39 @@ def _serialize_branch_link(branch_link: BranchLink, root_person_name: str) -> Br
         created_at=branch_link.created_at,
         updated_at=branch_link.updated_at,
         published_at=branch_link.published_at,
+        locked_at=branch_link.locked_at,
     )
+
+
+def _get_admin_branch_link_or_404(
+    tree_id: int,
+    root_person_id: int,
+    current_user: User,
+    db: Session,
+) -> tuple[Tree, Person, BranchLink]:
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db)  # type: ignore[arg-type]
+
+    root_person = db.query(Person).filter(
+        Person.id == root_person_id,
+        Person.tree_id == tree_id,
+    ).first()
+    if not root_person:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La persona de la rama no existe en este árbol",
+        )
+
+    branch_link = db.query(BranchLink).filter(
+        BranchLink.tree_id == tree_id,
+        BranchLink.root_person_id == root_person_id,
+    ).first()
+    if not branch_link:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La rama todavía no tiene un link generado",
+        )
+
+    return tree, root_person, branch_link
 
 
 def _serialize_branch_draft(branch_link: BranchLink) -> BranchDraftPayload:
@@ -323,8 +355,13 @@ def create_or_regenerate_branch_link(
 
     token = secrets.token_urlsafe(24)
     if branch_link:
+        if branch_link.status == "locked":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No se puede regenerar el link de una rama bloqueada",
+            )
         branch_link.token = token
-        branch_link.status = "draft"
+        branch_link.locked_at = None
     else:
         branch_link = BranchLink(
             tree_id=tree_id,
@@ -337,6 +374,60 @@ def create_or_regenerate_branch_link(
     db.commit()
     db.refresh(branch_link)
 
+    return _serialize_branch_link(branch_link, root_person.name)
+
+
+@router.post("/trees/{tree_id}/branches/{root_person_id}/lock", response_model=BranchLinkResponse)
+def lock_branch_link(
+    tree_id: int,
+    root_person_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _, root_person, branch_link = _get_admin_branch_link_or_404(
+        tree_id,
+        root_person_id,
+        current_user,
+        db,
+    )
+
+    if branch_link.status != "published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Solo se pueden bloquear ramas publicadas",
+        )
+
+    branch_link.status = "locked"
+    branch_link.locked_at = func.now()
+    db.commit()
+    db.refresh(branch_link)
+    return _serialize_branch_link(branch_link, root_person.name)
+
+
+@router.post("/trees/{tree_id}/branches/{root_person_id}/unlock", response_model=BranchLinkResponse)
+def unlock_branch_link(
+    tree_id: int,
+    root_person_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _, root_person, branch_link = _get_admin_branch_link_or_404(
+        tree_id,
+        root_person_id,
+        current_user,
+        db,
+    )
+
+    if branch_link.status != "locked":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Solo se pueden desbloquear ramas bloqueadas",
+        )
+
+    branch_link.status = "published"
+    branch_link.locked_at = None
+    db.commit()
+    db.refresh(branch_link)
     return _serialize_branch_link(branch_link, root_person.name)
 
 

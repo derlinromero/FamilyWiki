@@ -7,7 +7,9 @@ import {
     getTree,
     getTreeBranches,
     getTreePersons,
+    lockBranchLink,
     setTreeRoot,
+    unlockBranchLink,
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
@@ -312,6 +314,14 @@ const TreePage = () => {
     };
 
     const getBranchPublicUrl = (token) => `${window.location.origin}/branch/${token}`;
+    const formatBranchDate = (value) => (
+        value
+            ? new Intl.DateTimeFormat('es', {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+            }).format(new Date(value))
+            : null
+    );
 
     const handleGenerateBranchLink = async (branch) => {
         setBranchActionPersonId(branch.person_id);
@@ -343,6 +353,41 @@ const TreePage = () => {
             console.error('Error copying branch link:', error);
             setBranchActionError('No se pudo copiar el link al portapapeles');
         }
+    };
+
+    const handleToggleBranchLock = async (branch) => {
+        if (!branch.branch_link) {
+            return;
+        }
+
+        const isLocked = branch.branch_link.status === 'locked';
+        setBranchActionPersonId(branch.person_id);
+        setBranchActionError('');
+        setBranchActionSuccess('');
+        try {
+            if (isLocked) {
+                await unlockBranchLink(treeId, branch.person_id);
+                setBranchActionSuccess(`Rama desbloqueada para ${branch.name}.`);
+            } else {
+                await lockBranchLink(treeId, branch.person_id);
+                setBranchActionSuccess(`Rama bloqueada para ${branch.name}.`);
+            }
+            await loadTreeData();
+        } catch (error) {
+            console.error('Error toggling branch lock:', error);
+            setBranchActionError(error.response?.data?.detail || 'No se pudo actualizar el estado de la rama');
+        } finally {
+            setBranchActionPersonId(null);
+        }
+    };
+
+    const handleReviewBranch = (branch) => {
+        const person = personsById[branch.person_id];
+        if (!person) {
+            setBranchActionError('No se encontró la persona raíz de esa rama');
+            return;
+        }
+        handleOpenEditModal(person);
     };
 
     if (loading) {
@@ -474,14 +519,30 @@ const TreePage = () => {
                                             <p className="text-xs text-gray-500 mt-1">
                                                 Estado: {branch.branch_link?.status || 'sin link'}
                                             </p>
+                                            {branch.branch_link?.published_at && (
+                                                <p className="text-xs text-gray-500">
+                                                    Publicada: {formatBranchDate(branch.branch_link.published_at)}
+                                                </p>
+                                            )}
+                                            {branch.branch_link?.locked_at && (
+                                                <p className="text-xs text-gray-500">
+                                                    Bloqueada: {formatBranchDate(branch.branch_link.locked_at)}
+                                                </p>
+                                            )}
                                         </div>
                                         <div className="flex items-center gap-2 flex-wrap justify-end">
                                             <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-full">
                                                 Persona #{branch.person_id}
                                             </span>
                                             <button
+                                                onClick={() => handleReviewBranch(branch)}
+                                                className="px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                            >
+                                                Revisar rama
+                                            </button>
+                                            <button
                                                 onClick={() => handleGenerateBranchLink(branch)}
-                                                disabled={branchActionPersonId === branch.person_id}
+                                                disabled={branchActionPersonId === branch.person_id || branch.branch_link?.status === 'locked'}
                                                 className="px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-medium hover:bg-amber-700 disabled:opacity-50"
                                             >
                                                 {branchActionPersonId === branch.person_id
@@ -495,6 +556,24 @@ const TreePage = () => {
                                             >
                                                 Copiar link
                                             </button>
+                                            {branch.branch_link?.status === 'published' && (
+                                                <button
+                                                    onClick={() => handleToggleBranchLock(branch)}
+                                                    disabled={branchActionPersonId === branch.person_id}
+                                                    className="px-3 py-2 rounded-lg border border-red-300 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                                >
+                                                    {branchActionPersonId === branch.person_id ? 'Bloqueando...' : 'Bloquear'}
+                                                </button>
+                                            )}
+                                            {branch.branch_link?.status === 'locked' && (
+                                                <button
+                                                    onClick={() => handleToggleBranchLock(branch)}
+                                                    disabled={branchActionPersonId === branch.person_id}
+                                                    className="px-3 py-2 rounded-lg border border-emerald-300 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                                                >
+                                                    {branchActionPersonId === branch.person_id ? 'Desbloqueando...' : 'Desbloquear'}
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 ))}
