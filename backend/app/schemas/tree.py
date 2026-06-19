@@ -40,7 +40,13 @@ class TreeRootUpdate(BaseModel):
 
 
 class TreeBranchSummary(BaseModel):
+    class BranchLinkSummary(BaseModel):
+        id: int
+        token: str
+        status: str
+
     """Resumen de una rama principal del árbol"""
     person_id: int
     name: str
     descendants_count: int
+    branch_link: BranchLinkSummary | None = None
