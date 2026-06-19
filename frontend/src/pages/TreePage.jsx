@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
     createPerson,
     createOrRegenerateBranchLink,
     deletePerson,
+    exportTreeAsText,
     getTree,
     getTreeBranches,
     getTreePersons,
@@ -29,6 +30,9 @@ const TreePage = () => {
     const [rootError, setRootError] = useState('');
     const [branchActionError, setBranchActionError] = useState('');
     const [branchActionSuccess, setBranchActionSuccess] = useState('');
+    const [exportingText, setExportingText] = useState(false);
+    const [exportingPdf, setExportingPdf] = useState(false);
+    const familyTreeRef = useRef(null);
 
     const [showAddModal, setShowAddModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
@@ -390,6 +394,59 @@ const TreePage = () => {
         handleOpenEditModal(person);
     };
 
+    const getExportFileBaseName = () => {
+        const normalized = (tree?.name || 'arbol')
+            .trim()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9._-]+/g, '_')
+            .replace(/^[_\.]+|[_\.]+$/g, '');
+
+        return normalized || 'arbol';
+    };
+
+    const downloadBlob = (blob, fileName) => {
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+    };
+
+    const handleExportText = async () => {
+        setBranchActionError('');
+        setBranchActionSuccess('');
+        setExportingText(true);
+        try {
+            const response = await exportTreeAsText(treeId);
+            downloadBlob(response.data, `${getExportFileBaseName()}.txt`);
+            setBranchActionSuccess('Exportación TXT lista.');
+        } catch (error) {
+            console.error('Error exporting tree as text:', error);
+            setBranchActionError(error.response?.data?.detail || 'No se pudo exportar el árbol en TXT');
+        } finally {
+            setExportingText(false);
+        }
+    };
+
+    const handleExportPdf = async () => {
+        setBranchActionError('');
+        setBranchActionSuccess('');
+        setExportingPdf(true);
+        try {
+            await familyTreeRef.current?.exportAsPdf(`${getExportFileBaseName()}.pdf`);
+            setBranchActionSuccess('Exportación PDF lista.');
+        } catch (error) {
+            console.error('Error exporting tree as PDF:', error);
+            setBranchActionError(error.message || 'No se pudo exportar el árbol en PDF');
+        } finally {
+            setExportingPdf(false);
+        }
+    };
+
     if (loading) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -415,6 +472,20 @@ const TreePage = () => {
                         </span>
                     </div>
                     <div className="flex gap-3">
+                        <button
+                            onClick={handleExportText}
+                            disabled={exportingText || persons.length === 0 || !tree?.root_person_id}
+                            className="bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition font-medium disabled:opacity-50"
+                        >
+                            {exportingText ? 'Exportando TXT...' : 'Exportar TXT'}
+                        </button>
+                        <button
+                            onClick={handleExportPdf}
+                            disabled={exportingPdf || persons.length === 0 || !tree?.root_person_id}
+                            className="bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition font-medium disabled:opacity-50"
+                        >
+                            {exportingPdf ? 'Exportando PDF...' : 'Exportar PDF'}
+                        </button>
                         <button
                             onClick={handleOpenShareModal}
                             className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition font-medium flex items-center gap-2"
@@ -631,7 +702,7 @@ const TreePage = () => {
                             </div>
                         </div>
 
-                        <FamilyTree persons={persons} onPersonClick={handleOpenEditModal} />
+                        <FamilyTree ref={familyTreeRef} persons={persons} onPersonClick={handleOpenEditModal} />
                     </>
                 )}
             </div>

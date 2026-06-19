@@ -79,6 +79,9 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
     def get_branches(self, tree_id):
         return self.client.get(f"/trees/{tree_id}/branches")
 
+    def export_tree_as_text(self, tree_id):
+        return self.client.get(f"/trees/{tree_id}/export.txt")
+
     def test_define_root_and_list_main_branches(self):
         tree = self.create_tree()
         tree_id = tree["id"]
@@ -186,6 +189,35 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
                 {"person_id": sibling.json()["id"], "name": "Rama Corta", "descendants_count": 0, "branch_link": None},
             ],
         )
+
+    def test_export_tree_as_text_uses_root_hierarchy(self):
+        tree = self.create_tree("Árbol Exportable")
+        tree_id = tree["id"]
+
+        root = self.create_person(tree_id, "Abuela")
+        child_b = self.create_person(tree_id, "Beto", parent_id=root.json()["id"])
+        child_a = self.create_person(tree_id, "Ana", parent_id=root.json()["id"])
+        grandchild = self.create_person(tree_id, "Clara", parent_id=child_a.json()["id"])
+
+        self.assertEqual(self.set_root(tree_id, root.json()["id"]).status_code, 200)
+
+        response = self.export_tree_as_text(tree_id)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.text.strip(),
+            "Abuela\n- Ana\n  - Clara\n- Beto",
+        )
+        self.assertIn('attachment; filename="Arbol_Exportable.txt"', response.headers["content-disposition"])
+
+    def test_export_tree_requires_root(self):
+        tree = self.create_tree()
+        tree_id = tree["id"]
+
+        self.assertEqual(self.create_person(tree_id, "Sin Raíz").status_code, 201)
+
+        response = self.export_tree_as_text(tree_id)
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("Define una raíz", response.json()["detail"])
 
 
 if __name__ == "__main__":
