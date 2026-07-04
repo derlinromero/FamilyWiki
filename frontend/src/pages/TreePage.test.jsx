@@ -39,6 +39,7 @@ function renderTreePage() {
         <MemoryRouter initialEntries={['/tree/42']}>
             <Routes>
                 <Route path="/tree/:treeId" element={<TreePage />} />
+                <Route path="/branch/:token" element={<div>branch-public-page</div>} />
             </Routes>
         </MemoryRouter>
     );
@@ -155,7 +156,49 @@ describe('TreePage phase 1', () => {
         expect(await screen.findByText('Link copiado para Hijo.')).toBeInTheDocument();
     });
 
-    it('lets the admin review and lock a published branch', async () => {
+    it('navigates to the public branch page and lets the admin lock a published branch', async () => {
+        apiMocks.getTree.mockResolvedValue({
+            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
+        });
+        apiMocks.getTreePersons.mockResolvedValue({
+            data: [
+                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
+                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
+            ],
+        });
+        apiMocks.getTreeBranches
+            .mockResolvedValue({
+                data: [{
+                    person_id: 2,
+                    name: 'Hijo',
+                    descendants_count: 0,
+                    branch_link: { id: 9, token: 'abc123', status: 'published', published_at: '2026-06-19T10:00:00', locked_at: null },
+                }],
+            });
+        apiMocks.lockBranchLink.mockImplementation(async () => {
+            apiMocks.getTreeBranches.mockResolvedValue({
+                data: [{
+                    person_id: 2,
+                    name: 'Hijo',
+                    descendants_count: 0,
+                    branch_link: { id: 9, token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
+                }],
+            });
+
+            return {
+                data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
+            };
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Ramas principales');
+        fireEvent.click(screen.getByRole('button', { name: 'Revisar rama' }));
+
+        expect(await screen.findByText('branch-public-page')).toBeInTheDocument();
+    });
+
+    it('lets the admin lock a published branch', async () => {
         apiMocks.getTree.mockResolvedValue({
             data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
         });
@@ -189,10 +232,6 @@ describe('TreePage phase 1', () => {
         renderTreePage();
 
         await screen.findByText('Ramas principales');
-        fireEvent.click(screen.getByRole('button', { name: 'Revisar rama' }));
-
-        expect(await screen.findByText('Editar Persona')).toBeInTheDocument();
-        expect(screen.getByDisplayValue('Hijo')).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Bloquear' }));
 

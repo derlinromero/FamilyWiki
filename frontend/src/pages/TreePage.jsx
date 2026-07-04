@@ -386,12 +386,12 @@ const TreePage = () => {
     };
 
     const handleReviewBranch = (branch) => {
-        const person = personsById[branch.person_id];
-        if (!person) {
-            setBranchActionError('No se encontró la persona raíz de esa rama');
+        if (!branch.branch_link?.token) {
+            setBranchActionError('Genera un link para revisar esta rama');
             return;
         }
-        handleOpenEditModal(person);
+
+        navigate(`/branch/${branch.branch_link.token}`);
     };
 
     const getExportFileBaseName = () => {
