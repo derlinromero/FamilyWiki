@@ -21,7 +21,7 @@ class BranchLink(Base):
     __table_args__ = (
         UniqueConstraint("tree_id", "root_person_id", name="uq_branch_links_tree_root_person"),
         CheckConstraint(
-            "status IN ('draft', 'published', 'locked', 'needs_fix')",
+            "status IN ('draft', 'published', 'locked')",
             name="ck_branch_links_status",
         ),
     )

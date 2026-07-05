@@ -10,13 +10,20 @@ Creador de árboles genealógicos interactivos. Diseña, visualiza y comparte la
 - **Compartir árboles**: Comparte tus árboles genealógicos con otros usuarios.
 - **Autenticación de usuarios**: Registro e inicio de sesión seguro.
 
+## Documentación
+
+- [docs/PRD.md](docs/PRD.md): Resume el problema, objetivos, alcance y valor del producto.
+- [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md): Lista los requerimientos funcionales, no funcionales y restricciones del dominio.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Describe la arquitectura general del sistema, sus capas y flujos principales.
+- [docs/STARTUP_SHEET.md](docs/STARTUP_SHEET.md): Sirve como hoja rápida de arranque para levantar y probar el proyecto.
+
 ## Tech Stack
 
 **Backend:**
 - Python 3
 - FastAPI
 - SQLAlchemy
-- PostgreSQL (Neon)
+- PostgreSQL, normalmente alojado en Neon
 - JWT Authentication
 
 **Frontend:**
