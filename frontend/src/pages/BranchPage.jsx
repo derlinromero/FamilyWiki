@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { getPublicBranch, publishBranch, saveBranchDraft } from '../services/api';
 
 const branchRequestCache = new Map();
+const AUTOSAVE_DELAY_MS = 1000;
 
 function loadCachedBranch(token) {
     if (!branchRequestCache.has(token)) {
@@ -145,9 +146,14 @@ const BranchPage = () => {
     const [saving, setSaving] = useState(false);
     const [publishing, setPublishing] = useState(false);
     const [error, setError] = useState('');
-    const [saveMessage, setSaveMessage] = useState('');
     const [publishMessage, setPublishMessage] = useState('');
     const [dirty, setDirty] = useState(false);
+    const [saveState, setSaveState] = useState('idle');
+    const [saveErrorMessage, setSaveErrorMessage] = useState('');
+    const draftRef = useRef(draft);
+    const draftVersionRef = useRef(0);
+    const autosaveTimerRef = useRef(null);
+    const savingVersionRef = useRef(null);
 
     useEffect(() => {
         const loadBranch = async () => {
@@ -157,7 +163,12 @@ const BranchPage = () => {
                 const response = await loadCachedBranch(token);
                 setBranch(response.data);
                 setDraft(response.data.draft);
+                draftRef.current = response.data.draft;
+                draftVersionRef.current = 0;
                 setInterviewState(getInitialInterviewState(response.data.draft));
+                setDirty(false);
+                setSaveState('idle');
+                setSaveErrorMessage('');
             } catch (requestError) {
                 setError(
                     requestError?.response?.status === 404
@@ -171,6 +182,10 @@ const BranchPage = () => {
 
         loadBranch();
     }, [token]);
+
+    useEffect(() => {
+        draftRef.current = draft;
+    }, [draft]);
 
     useEffect(() => {
         setSelectedParent(interviewState.currentParentKey ?? '__ROOT__');
@@ -206,13 +221,103 @@ const BranchPage = () => {
     const updateDraft = (updater) => {
         setDraft((currentDraft) => {
             const nextDraft = typeof updater === 'function' ? updater(currentDraft) : updater;
+            draftRef.current = nextDraft;
+            draftVersionRef.current += 1;
             return nextDraft;
         });
         setDirty(true);
-        setSaveMessage('');
+        setSaveState('pending');
+        setSaveErrorMessage('');
         setPublishMessage('');
         setError('');
     };
+
+    const saveDraftToServer = useEffectEvent(async () => {
+        if (!branch || branch.status !== 'draft' || publishing || savingVersionRef.current !== null) {
+            return false;
+        }
+
+        const versionAtSaveStart = draftVersionRef.current;
+        savingVersionRef.current = versionAtSaveStart;
+        setSaving(true);
+        setSaveState('saving');
+        setSaveErrorMessage('');
+        setError('');
+
+        try {
+            const response = await saveBranchDraft(token, draftRef.current);
+            const hasNewerChanges = draftVersionRef.current !== versionAtSaveStart;
+
+            setBranch(response.data);
+            if (!hasNewerChanges) {
+                setDraft(response.data.draft);
+                draftRef.current = response.data.draft;
+                setInterviewState(getInitialInterviewState(response.data.draft));
+                setDirty(false);
+                setSaveState('saved');
+            } else {
+                setSaveState('pending');
+            }
+
+            setPublishMessage('');
+            return true;
+        } catch (requestError) {
+            if (requestError?.response?.status === 409) {
+                setError('Esta rama está en solo lectura y ya no permite cambios.');
+                setBranch((currentBranch) => (
+                    currentBranch ? { ...currentBranch, status: 'locked' } : currentBranch
+                ));
+            } else {
+                setError(requestError?.response?.data?.detail || 'No se pudo guardar el borrador.');
+            }
+            setSaveState('error');
+            setSaveErrorMessage('Error al guardar. Tus cambios siguen en esta página.');
+            return false;
+        } finally {
+            savingVersionRef.current = null;
+            setSaving(false);
+        }
+    });
+
+    useEffect(() => {
+        if (
+            !branch ||
+            branch.status !== 'draft' ||
+            !dirty ||
+            saveState !== 'pending' ||
+            saving ||
+            publishing ||
+            hasValidationIssues
+        ) {
+            return undefined;
+        }
+
+        const timerId = window.setTimeout(() => {
+            void saveDraftToServer();
+        }, AUTOSAVE_DELAY_MS);
+        autosaveTimerRef.current = timerId;
+
+        return () => {
+            window.clearTimeout(timerId);
+            if (autosaveTimerRef.current === timerId) {
+                autosaveTimerRef.current = null;
+            }
+        };
+    }, [branch, dirty, hasValidationIssues, publishing, saveDraftToServer, saveState, saving, draft]);
+
+    useEffect(() => {
+        if (!dirty || isReadOnly) {
+            return undefined;
+        }
+
+        const handleBeforeUnload = (event) => {
+            event.preventDefault();
+            event.returnValue = '';
+        };
+
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [dirty, isReadOnly]);
 
     const moveInterviewToNextParent = (fallbackParentKey = null) => {
         setInterviewState((currentState) => {
@@ -264,41 +369,29 @@ const BranchPage = () => {
     };
 
     const handleSaveDraft = async () => {
-        try {
-            setSaving(true);
-            setSaveMessage('');
-            setError('');
-
-            const response = await saveBranchDraft(token, draft);
-            setBranch(response.data);
-            setDraft(response.data.draft);
-            setInterviewState(getInitialInterviewState(response.data.draft));
-            setDirty(false);
-            setSaveMessage('Borrador guardado.');
-            setPublishMessage('');
-        } catch (requestError) {
-            if (requestError?.response?.status === 409) {
-                setError('Esta rama está en solo lectura y ya no permite cambios.');
-            } else {
-                setError(requestError?.response?.data?.detail || 'No se pudo guardar el borrador.');
-            }
-        } finally {
-            setSaving(false);
+        if (autosaveTimerRef.current !== null) {
+            window.clearTimeout(autosaveTimerRef.current);
+            autosaveTimerRef.current = null;
         }
+
+        await saveDraftToServer();
     };
 
     const handlePublishBranch = async () => {
         try {
             setPublishing(true);
-            setSaveMessage('');
             setPublishMessage('');
             setError('');
+            setSaveErrorMessage('');
 
             const response = await publishBranch(token);
             setBranch(response.data);
             setDraft(response.data.draft);
+            draftRef.current = response.data.draft;
+            draftVersionRef.current = 0;
             setInterviewState(getInitialInterviewState(response.data.draft));
             setDirty(false);
+            setSaveState('idle');
             setStep('preview');
             setPublishMessage('Rama publicada correctamente.');
         } catch (requestError) {
@@ -680,10 +773,16 @@ const BranchPage = () => {
                                 Esta rama está en solo lectura.
                             </p>
                         )}
-                        {!isReadOnly && dirty && !saveMessage && (
+                        {!isReadOnly && saveState === 'pending' && (
                             <p className="text-sm text-stone-500">Tienes cambios sin guardar.</p>
                         )}
-                        {saveMessage && <p className="text-sm text-emerald-700">{saveMessage}</p>}
+                        {!isReadOnly && saveState === 'saving' && (
+                            <p className="text-sm text-stone-500">Guardando...</p>
+                        )}
+                        {saveState === 'saved' && <p className="text-sm text-emerald-700">Borrador guardado.</p>}
+                        {saveState === 'error' && saveErrorMessage && (
+                            <p className="text-sm text-red-700">{saveErrorMessage}</p>
+                        )}
                         {publishMessage && <p className="text-sm text-emerald-700">{publishMessage}</p>}
                     </div>
                 </section>

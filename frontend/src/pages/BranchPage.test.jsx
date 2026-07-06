@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi, describe, it, beforeEach, expect } from 'vitest';
 
 import BranchPage from './BranchPage';
@@ -29,6 +29,7 @@ describe('BranchPage phase 5', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubGlobal('confirm', vi.fn(() => true));
+        vi.useRealTimers();
     });
 
     it('renders branch welcome information and guided form', async () => {
@@ -268,6 +269,140 @@ describe('BranchPage phase 5', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         expect(screen.getByRole('button', { name: 'Publicar rama' })).toBeDisabled();
+        randomUuidSpy.mockRestore();
+    });
+
+    it('autosaves the draft after the debounce delay', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-autosave',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: { persons: [], relationships: [] },
+            },
+        });
+        apiMocks.saveBranchDraft.mockResolvedValue({
+            data: {
+                token: 'token-autosave',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: {
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    relationships: [{ parent_key: null, child_key: 'child-1' }],
+                },
+            },
+        });
+
+        const randomUuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('child-1');
+
+        renderBranchPage('token-autosave');
+
+        const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
+        vi.useFakeTimers();
+        fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        expect(screen.getByText('Tienes cambios sin guardar.')).toBeInTheDocument();
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);
+        });
+        vi.useRealTimers();
+
+        await waitFor(() => {
+            expect(apiMocks.saveBranchDraft).toHaveBeenCalledWith('token-autosave', {
+                persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                relationships: [{ parent_key: null, child_key: 'child-1' }],
+            });
+        });
+
+        await waitFor(() => {
+            expect(screen.getByText('Borrador guardado.')).toBeInTheDocument();
+        });
+        randomUuidSpy.mockRestore();
+    });
+
+    it('does not autosave when the branch is read only', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-readonly-autosave',
+                status: 'published',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: {
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    relationships: [{ parent_key: null, child_key: 'child-1' }],
+                },
+            },
+        });
+
+        renderBranchPage('token-readonly-autosave');
+
+        await screen.findByText('Estamos completando la familia de Carlos Pérez');
+        vi.useFakeTimers();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1500);
+        });
+        vi.useRealTimers();
+
+        expect(apiMocks.saveBranchDraft).not.toHaveBeenCalled();
+    });
+
+    it('keeps manual save available after an autosave error', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-autosave-error',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez' },
+                draft: { persons: [], relationships: [] },
+            },
+        });
+        apiMocks.saveBranchDraft
+            .mockRejectedValueOnce({ response: { data: { detail: 'Fallo temporal de red' } } })
+            .mockResolvedValueOnce({
+                data: {
+                    token: 'token-autosave-error',
+                    status: 'draft',
+                    tree_name: 'Árbol QA',
+                    root_person: { id: 2, name: 'Carlos Pérez' },
+                    draft: {
+                        persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                        relationships: [{ parent_key: null, child_key: 'child-1' }],
+                    },
+                },
+            });
+
+        const randomUuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('child-1');
+
+        renderBranchPage('token-autosave-error');
+
+        const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
+        vi.useFakeTimers();
+        fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);
+        });
+        vi.useRealTimers();
+
+        await waitFor(() => {
+            expect(screen.getByText('Error al guardar. Tus cambios siguen en esta página.')).toBeInTheDocument();
+        });
+        expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+
+        await waitFor(() => {
+            expect(apiMocks.saveBranchDraft).toHaveBeenCalledTimes(2);
+        });
+
+        await waitFor(() => {
+            expect(screen.getByText('Borrador guardado.')).toBeInTheDocument();
+        });
         randomUuidSpy.mockRestore();
     });
 });

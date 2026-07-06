@@ -28,7 +28,7 @@ def upgrade() -> None:
         sa.Column("published_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("locked_at", sa.TIMESTAMP(), nullable=True),
         sa.CheckConstraint(
-            "status IN ('draft', 'published', 'locked', 'needs_fix')",
+            "status IN ('draft', 'published', 'locked')",
             name="ck_branch_links_status",
         ),
         sa.ForeignKeyConstraint(["root_person_id"], ["persons.id"], ondelete="CASCADE"),

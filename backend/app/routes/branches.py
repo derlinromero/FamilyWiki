@@ -28,7 +28,7 @@ from database import get_db
 
 router = APIRouter(tags=["Branches"])
 
-EDITABLE_BRANCH_STATUSES = {"draft", "needs_fix"}
+EDITABLE_BRANCH_STATUSES = {"draft"}
 READ_ONLY_BRANCH_STATUSES = {"published", "locked"}
 
 
