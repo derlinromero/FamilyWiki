@@ -15,6 +15,16 @@ class Tree(Base):
         ForeignKey("persons.id", ondelete="SET NULL", use_alter=True, name="fk_trees_root_person_id_persons"),
         nullable=True
     )
+    founder_person_1_id = Column(
+        Integer,
+        ForeignKey("persons.id", ondelete="SET NULL", use_alter=True, name="fk_trees_founder_person_1_id_persons"),
+        nullable=True
+    )
+    founder_person_2_id = Column(
+        Integer,
+        ForeignKey("persons.id", ondelete="SET NULL", use_alter=True, name="fk_trees_founder_person_2_id_persons"),
+        nullable=True
+    )
     created_at = Column(TIMESTAMP, server_default=func.now())
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now())
 
@@ -45,5 +55,15 @@ class Tree(Base):
     root_person = relationship(
         "Person",
         foreign_keys=[root_person_id],
+        post_update=True
+    )
+    founder_person_1 = relationship(
+        "Person",
+        foreign_keys=[founder_person_1_id],
+        post_update=True
+    )
+    founder_person_2 = relationship(
+        "Person",
+        foreign_keys=[founder_person_2_id],
         post_update=True
     )

@@ -1,19 +1,25 @@
 from pydantic import BaseModel
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, List
 
 class PersonCreate(BaseModel):
     """Datos para crear una persona"""
     name: str
     gender: Optional[str] = None # 'male', 'female', 'other'
-    parent_id: Optional[int] = None # ID del padre/madre (UN SOLO PADRE)
+    birth_date: Optional[date] = None
+    photo_url: Optional[str] = None
+    progenitor_ids: Optional[List[int]] = None
+    parent_id: Optional[int] = None # Compatibilidad transitoria
     children_ids: Optional[List[int]] = [] # IDs de los hijos (opcional)
 
 class PersonUpdate(BaseModel):
     """Datos para actualizar una persona"""
     name: Optional[str] = None
     gender: Optional[str]= None
-    parent_id: Optional[int] # UN SOLO PADRE
+    birth_date: Optional[date] = None
+    photo_url: Optional[str] = None
+    progenitor_ids: Optional[List[int]] = None
+    parent_id: Optional[int] = None # Compatibilidad transitoria
     children_ids: Optional[List[int]] = None # Si se envía, reemplaza los hijos
 
 class PersonResponse(BaseModel):
@@ -22,6 +28,8 @@ class PersonResponse(BaseModel):
     tree_id: int
     name: str
     gender: Optional[str] = None
+    birth_date: Optional[date] = None
+    photo_url: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -29,7 +37,8 @@ class PersonResponse(BaseModel):
 
 class PersonWithRelationships(PersonResponse):
     """Persona con sus relacicones (padre e hijos)"""
-    parent_id: Optional[int] = None # ID del padre (None si es raíz)
+    progenitor_ids: List[int] = []
+    parent_id: Optional[int] = None # Compatibilidad transitoria
     children_ids: List[int] = [] # IDs de los hijos
 
     class Config:

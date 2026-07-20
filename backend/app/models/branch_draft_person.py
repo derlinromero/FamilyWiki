@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, Integer, String, TIMESTAMP, UniqueConstraint
+from sqlalchemy import Column, Date, ForeignKey, Integer, String, TIMESTAMP, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -12,6 +12,9 @@ class BranchDraftPerson(Base):
     branch_link_id = Column(Integer, ForeignKey("branch_links.id", ondelete="CASCADE"), nullable=False, index=True)
     local_key = Column(String, nullable=False)
     name = Column(String, nullable=False)
+    gender = Column(String, nullable=True)
+    birth_date = Column(Date, nullable=True)
+    photo_url = Column(String, nullable=True)
     created_at = Column(TIMESTAMP, server_default=func.now())
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now())
 

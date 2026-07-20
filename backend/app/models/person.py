@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, TIMESTAMP, ForeignKey, CheckConstraint
+from sqlalchemy import Column, Date, Integer, String, TIMESTAMP, ForeignKey, CheckConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
@@ -10,6 +10,8 @@ class Person(Base):
     tree_id = Column(Integer, ForeignKey("trees.id", ondelete="CASCADE"), nullable=False)
     name = Column(String, nullable=False)
     gender = Column(String, nullable=True)
+    birth_date = Column(Date, nullable=True)
+    photo_url = Column(String, nullable=True)
     created_at = Column(TIMESTAMP, server_default=func.now())
 
     __table_args__ = (

@@ -13,6 +13,7 @@ from app.models.relationship import Relationship
 from app.models.tree import Tree
 from app.models.user import User
 from app.routes.trees import build_children_map, get_owned_tree_or_404
+from app.services.genealogy import get_founder_ids
 from app.schemas.branch import (
     BranchDraftPayload,
     BranchDraftPersonInput,
@@ -91,7 +92,13 @@ def _serialize_branch_draft(branch_link: BranchLink) -> BranchDraftPayload:
 
     return BranchDraftPayload(
         persons=[
-            BranchDraftPersonInput(local_key=person.local_key, name=person.name)
+            BranchDraftPersonInput(
+                local_key=person.local_key,
+                name=person.name,
+                gender=person.gender,
+                birth_date=person.birth_date,
+                photo_url=person.photo_url,
+            )
             for person in persons
         ],
         relationships=[
@@ -177,9 +184,9 @@ def _build_preview(root_name: str, payload: BranchDraftPayload) -> BranchPreview
 def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
     person_by_key: dict[str, BranchDraftPersonInput] = {}
     normalized_name_by_key: dict[str, str] = {}
-    child_keys_with_parent: set[str] = set()
     seen_relationships: set[tuple[str | None, str]] = set()
     children_by_parent: dict[str | None, list[str]] = defaultdict(list)
+    parents_by_child: dict[str, list[str | None]] = defaultdict(list)
 
     for person in payload.persons:
         normalized_name = _normalize_name(person.name)
@@ -229,12 +236,22 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
             )
         seen_relationships.add(relationship_key)
 
-        if child_key in child_keys_with_parent:
+        if len(parents_by_child[child_key]) >= 2:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"Cada persona del borrador solo puede tener un padre: {child_key}",
+                detail=f"Cada persona del borrador solo puede tener hasta dos progenitores: {child_key}",
             )
-        child_keys_with_parent.add(child_key)
+        parents_by_child[child_key].append(parent_key)
+
+        draft_parent_keys = [key for key in parents_by_child[child_key] if key is not None]
+        if len(draft_parent_keys) == 2:
+            parent_a = person_by_key[draft_parent_keys[0]]
+            parent_b = person_by_key[draft_parent_keys[1]]
+            if parent_a.gender and parent_b.gender and parent_a.gender == parent_b.gender:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Dos progenitores del borrador deben tener géneros distintos",
+                )
 
         siblings = children_by_parent[parent_key]
         if any(normalized_name_by_key[sibling_key] == normalized_name_by_key[child_key] for sibling_key in siblings):
@@ -245,7 +262,7 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
         siblings.append(child_key)
 
     for person_key in person_by_key:
-        if person_key not in child_keys_with_parent:
+        if person_key not in parents_by_child:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Persona sin relación padre-hijo en borrador: {person_key}",
@@ -255,10 +272,10 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
     for _, child_key in seen_relationships:
         incoming_count[child_key] += 1
 
-    if any(count != 1 for count in incoming_count.values()):
+    if any(count < 1 or count > 2 for count in incoming_count.values()):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Cada persona del borrador debe aparecer exactamente una vez como hijo",
+            detail="Cada persona del borrador debe aparecer una o dos veces como hijo",
         )
 
     reachable: set[str] = set()
@@ -266,10 +283,7 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
     while queue:
         current_key = queue.popleft()
         if current_key in reachable:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Se detectó un ciclo en el borrador",
-            )
+            continue
         reachable.add(current_key)
         queue.extend(children_by_parent.get(current_key, []))
 
@@ -324,14 +338,20 @@ def create_or_regenerate_branch_link(
 ):
     tree = get_owned_tree_or_404(tree_id, current_user.id, db)  # type: ignore[arg-type]
 
-    if not tree.root_person_id:
+    founder_ids = get_founder_ids(tree)
+    if not founder_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Define la raíz del árbol antes de generar links de ramas",
+            detail="Define al menos un fundador del árbol antes de generar links de ramas",
         )
 
     children_map = build_children_map(tree_id, db)
-    direct_children_ids = set(children_map.get(tree.root_person_id, []))
+    direct_children_ids = {
+        child_id
+        for founder_id in founder_ids
+        for child_id in children_map.get(founder_id, [])
+        if child_id not in founder_ids
+    }
     if root_person_id not in direct_children_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -431,7 +451,12 @@ def unlock_branch_link(
     return _serialize_branch_link(branch_link, root_person.name)
 
 
-@router.get("/branches/{token}", response_model=BranchPublicResponse)
+_BRANCH_PERSON_V2_FIELD_EXCLUDE = {
+    "draft": {"persons": {"__all__": {"gender", "birth_date", "photo_url"}}}
+}
+
+
+@router.get("/branches/{token}", response_model=BranchPublicResponse, response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE)
 def get_branch_by_token(
     token: str,
     db: Session = Depends(get_db),
@@ -455,7 +480,7 @@ def get_branch_by_token(
     )
 
 
-@router.put("/branches/{token}/draft", response_model=BranchPublicResponse)
+@router.put("/branches/{token}/draft", response_model=BranchPublicResponse, response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE)
 def save_branch_draft(
     token: str,
     payload: BranchDraftPayload,
@@ -492,6 +517,9 @@ def save_branch_draft(
             branch_link_id=branch_link.id,
             local_key=person.local_key,
             name=_normalize_name(person.name),
+            gender=person.gender,
+            birth_date=person.birth_date,
+            photo_url=person.photo_url,
         )
         db.add(draft_person)
         db.flush()
@@ -539,7 +567,7 @@ def get_branch_preview(
     return _build_preview(root_person.name, payload)
 
 
-@router.post("/branches/{token}/publish", response_model=BranchPublicResponse)
+@router.post("/branches/{token}/publish", response_model=BranchPublicResponse, response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE)
 def publish_branch(
     token: str,
     db: Session = Depends(get_db),
@@ -565,7 +593,9 @@ def publish_branch(
         person = Person(
             tree_id=branch_link.tree_id,
             name=draft_person.name,
-            gender=None,
+            gender=draft_person.gender,
+            birth_date=draft_person.birth_date,
+            photo_url=draft_person.photo_url,
         )
         db.add(person)
         db.flush()

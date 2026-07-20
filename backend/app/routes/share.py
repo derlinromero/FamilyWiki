@@ -4,10 +4,8 @@ from sqlalchemy.orm import Session
 from database import get_db
 from app.models.tree import Tree
 from app.models.person import Person
-from app.models.relationship import Relationship
 from app.schemas.share import SharedTreeResponse
-from app.schemas.tree import TreeResponse
-from app.schemas.person import PersonWithRelationships
+from app.services.genealogy import build_genealogy_maps, serialize_person_with_relationships
 
 router = APIRouter(prefix="/share", tags=["Share"])
 
@@ -39,30 +37,11 @@ def get_shared_tree(
         Person.tree_id == tree.id
     ).all()
 
-    # Construir lista de persoans con relaciones
-    persons_with_relationships = []
-    for person in persons:
-        # Obtener padre
-        parent = db.query(Relationship.parent_id).filter(
-            Relationship.child_id == person.id
-        ).first()
-        parent_id = parent[0] if parent else None
-
-        # Obtener hijos
-        children = db.query(Relationship.child_id).filter(
-            Relationship.parent_id == person.id
-        ).all()
-        children_ids = [c[0] for c in children]
-
-        persons_with_relationships.append({
-            "id": person.id,
-            "tree_id": person.tree_id,
-            "name": person.name,
-            "gender": person.gender,
-            "created_at": person.created_at,
-            "parent_id": parent_id,
-            "children_ids": children_ids,
-        })
+    parents_by_child, children_by_parent = build_genealogy_maps(tree.id, db)
+    persons_with_relationships = [
+        serialize_person_with_relationships(person, parents_by_child, children_by_parent)
+        for person in persons
+    ]
 
     return {
         "tree": tree,

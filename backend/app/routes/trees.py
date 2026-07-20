@@ -23,7 +23,15 @@ from app.schemas.tree import (
     TreeResponse,
     TreeListResponse,
     TreeRootUpdate,
+    TreeFoundersUpdate,
     TreeBranchSummary,
+)
+from app.services.genealogy import (
+    build_genealogy_maps,
+    get_descendant_ids_for_founders,
+    get_founder_ids,
+    validate_founders,
+    validate_tree_genealogy,
 )
 
 router = APIRouter(prefix="/trees", tags=["Trees"])
@@ -44,13 +52,8 @@ def get_owned_tree_or_404(tree_id: int, user_id: int, db: Session) -> Tree:
 
 
 def build_children_map(tree_id: int, db: Session) -> dict[int, list[int]]:
-    relationships = db.query(Relationship.parent_id, Relationship.child_id).filter(
-        Relationship.tree_id == tree_id
-    ).all()
-    children_map: dict[int, list[int]] = defaultdict(list)
-    for parent_id, child_id in relationships:
-        children_map[parent_id].append(child_id)
-    return dict(children_map)
+    _, children_by_parent = build_genealogy_maps(tree_id, db)
+    return children_by_parent
 
 
 def get_reachable_person_ids(root_person_id: int, children_map: dict[int, list[int]]) -> set[int]:
@@ -222,24 +225,36 @@ def set_tree_root(
             detail="La persona raíz no existe en este árbol"
         )
 
-    children_map = build_children_map(tree_id, db)
-    reachable = get_reachable_person_ids(root_person.id, children_map)
-    person_ids = {
-        person_id for (person_id,) in db.query(Person.id).filter(Person.tree_id == tree_id).all()
-    }
-    outside_root = person_ids - reachable
-
-    if outside_root:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "No se puede definir esta raíz porque existen personas fuera de su subárbol. "
-                "Reubícalas o elimínalas primero."
-            )
-        )
-
     tree.root_person_id = root_person.id # type: ignore
+    tree.founder_person_1_id = root_person.id # type: ignore
+    tree.founder_person_2_id = None # type: ignore
     tree.updated_at = datetime.now(UTC).replace(tzinfo=None) # type: ignore
+    validate_tree_genealogy(tree, db)
+    db.commit()
+    db.refresh(tree)
+    return tree
+
+
+@router.put("/{tree_id}/founders", response_model=TreeResponse)
+def set_tree_founders(
+    tree_id: int,
+    founders_data: TreeFoundersUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
+    founder_ids = [
+        founder_id
+        for founder_id in [founders_data.founder_person_1_id, founders_data.founder_person_2_id]
+        if founder_id is not None
+    ]
+    validate_founders(tree, founder_ids, db)
+
+    tree.founder_person_1_id = founders_data.founder_person_1_id # type: ignore
+    tree.founder_person_2_id = founders_data.founder_person_2_id # type: ignore
+    tree.root_person_id = founders_data.founder_person_1_id # type: ignore
+    tree.updated_at = datetime.now(UTC).replace(tzinfo=None) # type: ignore
+    validate_tree_genealogy(tree, db)
     db.commit()
     db.refresh(tree)
     return tree
@@ -253,11 +268,17 @@ def get_tree_branches(
 ):
     tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
 
-    if not tree.root_person_id:
+    founder_ids = get_founder_ids(tree)
+    if not founder_ids:
         return []
 
     children_map = build_children_map(tree_id, db)
-    direct_children_ids = children_map.get(tree.root_person_id, [])
+    direct_children_ids = sorted({
+        child_id
+        for founder_id in founder_ids
+        for child_id in children_map.get(founder_id, [])
+        if child_id not in founder_ids
+    })
 
     if not direct_children_ids:
         return []
@@ -305,10 +326,12 @@ def export_tree_as_text(
 ):
     tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
 
-    if not tree.root_person_id:
+    founder_ids = get_founder_ids(tree)
+    root_for_export = tree.root_person_id or (founder_ids[0] if founder_ids else None)
+    if not root_for_export:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Define una raíz antes de exportar el árbol"
+            detail="Define al menos un fundador antes de exportar el árbol"
         )
 
     persons = db.query(Person).filter(Person.tree_id == tree_id).all()
@@ -320,7 +343,7 @@ def export_tree_as_text(
 
     people_by_id = {person.id: person for person in persons}
     children_map = build_children_map(tree_id, db)
-    export_text = build_tree_export_text(tree.root_person_id, people_by_id, children_map)
+    export_text = build_tree_export_text(root_for_export, people_by_id, children_map)
 
     filename = f"{sanitize_export_filename(tree.name)}.txt"
     headers = {
