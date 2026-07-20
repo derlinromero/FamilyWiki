@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSharedTree } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
@@ -11,11 +11,7 @@ const SharedTreePage = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    useEffect(() => {
-        loadSharedTree();
-    }, [shareToken]);
-
-    const loadSharedTree = async () => {
+    const loadSharedTree = useCallback(async () => {
         try {
             setLoading(true);
             setError(null);
@@ -31,7 +27,11 @@ const SharedTreePage = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [shareToken]);
+
+    useEffect(() => {
+        loadSharedTree();
+    }, [loadSharedTree]);
 
     if (loading) {
         return (
@@ -127,6 +127,10 @@ const SharedTreePage = () => {
                         {/* Árbol Visual */}
                         <FamilyTree
                             persons={persons}
+                            founderIds={[
+                                tree?.founder_person_1_id,
+                                tree?.founder_person_2_id,
+                            ].filter(Boolean)}
                             onPersonClick={() => {}}
                             readOnly={true}
                         />

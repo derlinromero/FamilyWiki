@@ -51,6 +51,12 @@ export const deleteTree = (treeId) =>
 export const setTreeRoot = (treeId, rootPersonId) =>
     api.put(`/trees/${treeId}/root`, { root_person_id: rootPersonId });
 
+export const setTreeFounders = (treeId, founderPerson1Id, founderPerson2Id = null) =>
+    api.put(`/trees/${treeId}/founders`, {
+        founder_person_1_id: founderPerson1Id,
+        founder_person_2_id: founderPerson2Id,
+    });
+
 export const getTreeBranches = (treeId) =>
     api.get(`/trees/${treeId}/branches`);
 
