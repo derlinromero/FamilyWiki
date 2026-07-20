@@ -1,0 +1,160 @@
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from database import Base, get_db
+from main import app
+from app.models.user import User
+from app.utils.auth import get_current_user
+
+
+class V2GenealogyModelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        cls.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=cls.engine)
+        Base.metadata.create_all(bind=cls.engine)
+        cls.client = TestClient(app)
+
+        def override_get_db():
+            db = cls.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        def override_get_current_user():
+            return SimpleNamespace(id=1, email="tester@example.com")
+
+        app.dependency_overrides[get_db] = override_get_db
+        app.dependency_overrides[get_current_user] = override_get_current_user
+
+    @classmethod
+    def tearDownClass(cls):
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=cls.engine)
+        cls.engine.dispose()
+
+    def setUp(self):
+        Base.metadata.drop_all(bind=self.engine)
+        Base.metadata.create_all(bind=self.engine)
+        with self.SessionLocal() as db:
+            db.add(User(id=1, email="tester@example.com", password="hashed"))
+            db.commit()
+
+    def create_tree(self):
+        response = self.client.post("/trees", json={"name": "V2 Tree"})
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def create_person(self, tree_id, name, gender=None, progenitor_ids=None):
+        payload = {"name": name, "gender": gender}
+        if progenitor_ids is not None:
+            payload["progenitor_ids"] = progenitor_ids
+        response = self.client.post(f"/trees/{tree_id}/persons", json=payload)
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def set_founders(self, tree_id, founder_1_id=None, founder_2_id=None):
+        return self.client.put(
+            f"/trees/{tree_id}/founders",
+            json={
+                "founder_person_1_id": founder_1_id,
+                "founder_person_2_id": founder_2_id,
+            },
+        )
+
+    def test_option_a_allows_people_without_progenitors_before_declaring_founders(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+
+        response = self.set_founders(tree["id"], founder_1["id"], founder_2["id"])
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["founder_person_1_id"], founder_1["id"])
+        self.assertEqual(response.json()["founder_person_2_id"], founder_2["id"])
+        self.assertEqual(response.json()["root_person_id"], founder_1["id"])
+
+    def test_person_can_have_two_progenitors_and_response_exposes_ids(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+
+        child = self.create_person(
+            tree["id"],
+            "Carlos",
+            gender="male",
+            progenitor_ids=[founder_1["id"], founder_2["id"]],
+        )
+
+        response = self.client.get(f"/trees/{tree['id']}/persons")
+        self.assertEqual(response.status_code, 200, response.text)
+        people_by_id = {person["id"]: person for person in response.json()}
+        self.assertEqual(people_by_id[child["id"]]["progenitor_ids"], [founder_1["id"], founder_2["id"]])
+        self.assertEqual(people_by_id[child["id"]]["parent_id"], founder_1["id"])
+
+    def test_rejects_more_than_two_progenitors(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", progenitor_ids=[founder_1["id"], founder_2["id"]])
+        third_parent = self.create_person(tree["id"], "Marta", gender="female", progenitor_ids=[founder_1["id"]])
+
+        response = self.client.put(
+            f"/trees/{tree['id']}/persons/{child['id']}",
+            json={"progenitor_ids": [founder_1["id"], founder_2["id"], third_parent["id"]]},
+        )
+
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("más de dos progenitores", response.json()["detail"])
+
+    def test_rejects_two_progenitors_with_same_gender(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", progenitor_ids=[founder_1["id"]])
+        same_gender_parent = self.create_person(tree["id"], "Marta", gender="female", progenitor_ids=[founder_2["id"]])
+
+        response = self.client.put(
+            f"/trees/{tree['id']}/persons/{child['id']}",
+            json={"progenitor_ids": [founder_1["id"], same_gender_parent["id"]]},
+        )
+
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("géneros distintos", response.json()["detail"])
+
+    def test_rejects_cycle_when_replacing_progenitors(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", progenitor_ids=[founder_1["id"], founder_2["id"]])
+        grandchild = self.create_person(tree["id"], "Sofia", progenitor_ids=[child["id"]])
+
+        response = self.client.put(
+            f"/trees/{tree['id']}/persons/{child['id']}",
+            json={"progenitor_ids": [grandchild["id"]]},
+        )
+
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("ciclo", response.json()["detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

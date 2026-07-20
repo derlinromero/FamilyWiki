@@ -16,6 +16,8 @@ class TreeResponse(BaseModel):
     name: str
     share_token: str
     root_person_id: int | None = None
+    founder_person_1_id: int | None = None
+    founder_person_2_id: int | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -27,6 +29,8 @@ class TreeListResponse(BaseModel):
     id: int
     name: str
     root_person_id: int | None = None
+    founder_person_1_id: int | None = None
+    founder_person_2_id: int | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -37,6 +41,12 @@ class TreeListResponse(BaseModel):
 class TreeRootUpdate(BaseModel):
     """Datos para definir la raíz del árbol"""
     root_person_id: int
+
+
+class TreeFoundersUpdate(BaseModel):
+    """Datos para definir los fundadores del árbol"""
+    founder_person_1_id: int | None = None
+    founder_person_2_id: int | None = None
 
 
 class TreeBranchSummary(BaseModel):

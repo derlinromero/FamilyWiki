@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -24,6 +24,9 @@ class BranchPublicRootPerson(BaseModel):
 class BranchDraftPersonInput(BaseModel):
     local_key: str
     name: str
+    gender: str | None = None
+    birth_date: date | None = None
+    photo_url: str | None = None
 
 
 class BranchDraftRelationshipInput(BaseModel):
