@@ -77,11 +77,16 @@ def sanitize_export_filename(name: str) -> str:
     return cleaned.strip("._") or "arbol"
 
 
-def build_tree_export_text(root_person_id: int, people_by_id: dict[int, Person], children_map: dict[int, list[int]]) -> str:
-    if root_person_id not in people_by_id:
+def build_tree_export_text(founder_ids: list[int], people_by_id: dict[int, Person], children_map: dict[int, list[int]]) -> str:
+    missing_founder_ids = [
+        founder_id
+        for founder_id in founder_ids
+        if founder_id not in people_by_id
+    ]
+    if missing_founder_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La raíz configurada ya no existe en el árbol"
+            detail="Uno de los fundadores configurados ya no existe en el árbol"
         )
 
     output = StringIO()
@@ -104,7 +109,27 @@ def build_tree_export_text(root_person_id: int, people_by_id: dict[int, Person],
             if child_id in people_by_id:
                 write_person(child_id, depth + 1)
 
-    write_person(root_person_id, 0)
+    if len(founder_ids) == 1:
+        write_person(founder_ids[0], 0)
+    else:
+        founder_names = [
+            people_by_id[founder_id].name
+            for founder_id in founder_ids
+        ]
+        output.write(f"{' y '.join(founder_names)}\n")
+        visited.update(founder_ids)
+        direct_child_ids = sorted(
+            {
+                child_id
+                for founder_id in founder_ids
+                for child_id in children_map.get(founder_id, [])
+                if child_id in people_by_id and child_id not in founder_ids
+            },
+            key=lambda child_id: (people_by_id[child_id].name.lower(), child_id)
+        )
+        for child_id in direct_child_ids:
+            write_person(child_id, 1)
+
     return output.getvalue().rstrip()
 
 @router.get("", response_model=List[TreeListResponse])
@@ -327,8 +352,7 @@ def export_tree_as_text(
     tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
 
     founder_ids = get_founder_ids(tree)
-    root_for_export = tree.root_person_id or (founder_ids[0] if founder_ids else None)
-    if not root_for_export:
+    if not founder_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Define al menos un fundador antes de exportar el árbol"
@@ -343,7 +367,7 @@ def export_tree_as_text(
 
     people_by_id = {person.id: person for person in persons}
     children_map = build_children_map(tree_id, db)
-    export_text = build_tree_export_text(root_for_export, people_by_id, children_map)
+    export_text = build_tree_export_text(founder_ids, people_by_id, children_map)
 
     filename = f"{sanitize_export_filename(tree.name)}.txt"
     headers = {

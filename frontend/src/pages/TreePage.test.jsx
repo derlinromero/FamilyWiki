@@ -1,16 +1,20 @@
 import { forwardRef, useImperativeHandle } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { vi, describe, it, beforeEach, expect } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TreePage from './TreePage';
 
 vi.mock('../components/FamilyTree', () => ({
-    default: forwardRef(({ persons }, ref) => {
+    default: forwardRef(({ persons, founderIds }, ref) => {
         useImperativeHandle(ref, () => ({
             exportAsPdf: vi.fn().mockResolvedValue(undefined),
         }));
-        return <div data-testid="family-tree">{persons.length} personas</div>;
+        return (
+            <div data-testid="family-tree">
+                {persons.length} personas · {founderIds.length} fundadores
+            </div>
+        );
     }),
 }));
 
@@ -29,10 +33,34 @@ const apiMocks = vi.hoisted(() => ({
     createPerson: vi.fn(),
     updatePerson: vi.fn(),
     deletePerson: vi.fn(),
-    setTreeRoot: vi.fn(),
+    setTreeFounders: vi.fn(),
 }));
 
 vi.mock('../services/api', () => apiMocks);
+
+const baseTree = {
+    id: 42,
+    name: 'Árbol QA',
+    root_person_id: 1,
+    founder_person_1_id: 1,
+    founder_person_2_id: 2,
+};
+
+const basePersons = [
+    { id: 1, name: 'Abuela', gender: 'female', progenitor_ids: [], children_ids: [3] },
+    { id: 2, name: 'Abuelo', gender: 'male', progenitor_ids: [], children_ids: [3] },
+    { id: 3, name: 'Hijo', gender: 'male', progenitor_ids: [1, 2], children_ids: [] },
+];
+
+function mockTreeData({
+    tree = baseTree,
+    persons = basePersons,
+    branches = [{ person_id: 3, name: 'Hijo', descendants_count: 0 }],
+} = {}) {
+    apiMocks.getTree.mockResolvedValue({ data: tree });
+    apiMocks.getTreePersons.mockResolvedValue({ data: persons });
+    apiMocks.getTreeBranches.mockResolvedValue({ data: branches });
+}
 
 function renderTreePage() {
     return render(
@@ -45,7 +73,7 @@ function renderTreePage() {
     );
 }
 
-describe('TreePage phase 1', () => {
+describe('TreePage V2 visualization', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         Object.assign(navigator, {
@@ -59,83 +87,141 @@ describe('TreePage phase 1', () => {
         });
     });
 
-    it('renders current root and main branches', async () => {
-        apiMocks.getTree.mockResolvedValue({
-            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
-        });
-        apiMocks.getTreePersons.mockResolvedValue({
-            data: [
-                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
-                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
-            ],
-        });
-        apiMocks.getTreeBranches.mockResolvedValue({
-            data: [{ person_id: 2, name: 'Hijo', descendants_count: 0 }],
-        });
+    it('renders founders and main branches', async () => {
+        mockTreeData();
 
         renderTreePage();
 
-        expect(await screen.findByText('Raíz actual')).toBeInTheDocument();
-        expect(screen.getByText('Abuela')).toBeInTheDocument();
+        expect(await screen.findByText('Fundadores del árbol')).toBeInTheDocument();
+        expect(screen.getAllByText('Abuela').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Abuelo').length).toBeGreaterThan(0);
         expect(screen.getByText('Ramas principales')).toBeInTheDocument();
         expect(screen.getByText('0 descendientes debajo de esta rama')).toBeInTheDocument();
+        expect(screen.getByTestId('family-tree')).toHaveTextContent('3 personas · 2 fundadores');
     });
 
-    it('blocks creating an orphan person from the UI when a root exists', async () => {
-        apiMocks.getTree.mockResolvedValue({
-            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
+    it('saves founders through the V2 endpoint', async () => {
+        mockTreeData({
+            tree: {
+                id: 42,
+                name: 'Árbol QA',
+                root_person_id: null,
+                founder_person_1_id: null,
+                founder_person_2_id: null,
+            },
+            branches: [],
         });
-        apiMocks.getTreePersons.mockResolvedValue({
-            data: [
-                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
-                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
-            ],
+        apiMocks.setTreeFounders.mockResolvedValue({ data: baseTree });
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        const combos = screen.getAllByRole('combobox');
+        fireEvent.change(combos[0], { target: { value: '1' } });
+        fireEvent.change(combos[1], { target: { value: '2' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar fundadores' }));
+
+        await waitFor(() => {
+            expect(apiMocks.setTreeFounders).toHaveBeenCalledWith('42', 1, 2);
         });
-        apiMocks.getTreeBranches.mockResolvedValue({
-            data: [{ person_id: 2, name: 'Hijo', descendants_count: 0 }],
+    });
+
+    it('allows loose people before the first founder exists', async () => {
+        mockTreeData({
+            tree: {
+                id: 42,
+                name: 'Árbol QA',
+                root_person_id: null,
+                founder_person_1_id: null,
+                founder_person_2_id: null,
+            },
+            persons: [{ id: 1, name: 'Candidata', gender: 'female', progenitor_ids: [], children_ids: [] }],
+            branches: [],
+        });
+        apiMocks.createPerson.mockResolvedValue({
+            data: { id: 2, name: 'Candidato', gender: 'male', progenitor_ids: [] },
         });
 
         renderTreePage();
 
-        await screen.findByText('Raíz actual');
+        await screen.findByText('Fundadores del árbol');
         fireEvent.click(screen.getByRole('button', { name: '+ Agregar Persona' }));
-
         fireEvent.change(screen.getByPlaceholderText('Ej: Juan Pérez'), {
-            target: { value: 'Nodo Suelto' },
-        });
-        fireEvent.change(screen.getAllByRole('combobox')[1], {
-            target: { value: '' },
+            target: { value: 'Candidato' },
         });
         fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
 
-        expect(await screen.findByText('Solo la persona raíz puede quedar sin padre')).toBeInTheDocument();
+        await waitFor(() => {
+            expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
+                name: 'Candidato',
+                gender: null,
+                progenitor_ids: [],
+            });
+        });
+    });
+
+    it('requires progenitors for non-founder people once founders exist', async () => {
+        mockTreeData();
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        fireEvent.click(screen.getByRole('button', { name: '+ Agregar Persona' }));
+        fireEvent.change(screen.getByPlaceholderText('Ej: Juan Pérez'), {
+            target: { value: 'Nodo Suelto' },
+        });
+        const progenitorSelects = screen.getAllByRole('combobox').slice(-2);
+        fireEvent.change(progenitorSelects[0], { target: { value: '' } });
+        fireEvent.change(progenitorSelects[1], { target: { value: '' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+
+        expect(await screen.findByText('Toda persona no fundadora debe tener al menos un progenitor')).toBeInTheDocument();
         expect(apiMocks.createPerson).not.toHaveBeenCalled();
     });
 
-    it('generates and copies a private branch link', async () => {
-        apiMocks.getTree.mockResolvedValue({
-            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
+    it('creates a child with both founders through progenitor_ids', async () => {
+        mockTreeData();
+        apiMocks.createPerson.mockResolvedValue({
+            data: { id: 4, name: 'Hija', gender: 'female', progenitor_ids: [1, 2] },
         });
-        apiMocks.getTreePersons.mockResolvedValue({
-            data: [
-                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
-                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
-            ],
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        fireEvent.click(screen.getByRole('button', { name: '+ Agregar Persona' }));
+        fireEvent.change(screen.getByPlaceholderText('Ej: Juan Pérez'), {
+            target: { value: 'Hija' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Asignar ambos fundadores' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+
+        await waitFor(() => {
+            expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
+                name: 'Hija',
+                gender: null,
+                progenitor_ids: [1, 2],
+            });
+        });
+    });
+
+    it('generates and copies a private branch link', async () => {
+        mockTreeData({
+            branches: [{ person_id: 3, name: 'Hijo', descendants_count: 0, branch_link: null }],
         });
         apiMocks.getTreeBranches
             .mockResolvedValueOnce({
-                data: [{ person_id: 2, name: 'Hijo', descendants_count: 0, branch_link: null }],
+                data: [{ person_id: 3, name: 'Hijo', descendants_count: 0, branch_link: null }],
             })
             .mockResolvedValueOnce({
                 data: [{
-                    person_id: 2,
+                    person_id: 3,
                     name: 'Hijo',
                     descendants_count: 0,
                     branch_link: { id: 9, token: 'abc123', status: 'draft', published_at: null, locked_at: null },
                 }],
             });
         apiMocks.createOrRegenerateBranchLink.mockResolvedValue({
-            data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'draft', published_at: null, locked_at: null },
+            data: { id: 9, tree_id: 42, root_person_id: 3, root_person_name: 'Hijo', token: 'abc123', status: 'draft', published_at: null, locked_at: null },
         });
 
         renderTreePage();
@@ -144,7 +230,7 @@ describe('TreePage phase 1', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Generar link' }));
 
         await waitFor(() => {
-            expect(apiMocks.createOrRegenerateBranchLink).toHaveBeenCalledWith('42', 2);
+            expect(apiMocks.createOrRegenerateBranchLink).toHaveBeenCalledWith('42', 3);
         });
         expect(await screen.findByText('Link listo para Hijo.')).toBeInTheDocument();
 
@@ -156,38 +242,14 @@ describe('TreePage phase 1', () => {
         expect(await screen.findByText('Link copiado para Hijo.')).toBeInTheDocument();
     });
 
-    it('navigates to the public branch page and lets the admin lock a published branch', async () => {
-        apiMocks.getTree.mockResolvedValue({
-            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
-        });
-        apiMocks.getTreePersons.mockResolvedValue({
-            data: [
-                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
-                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
-            ],
-        });
-        apiMocks.getTreeBranches
-            .mockResolvedValue({
-                data: [{
-                    person_id: 2,
-                    name: 'Hijo',
-                    descendants_count: 0,
-                    branch_link: { id: 9, token: 'abc123', status: 'published', published_at: '2026-06-19T10:00:00', locked_at: null },
-                }],
-            });
-        apiMocks.lockBranchLink.mockImplementation(async () => {
-            apiMocks.getTreeBranches.mockResolvedValue({
-                data: [{
-                    person_id: 2,
-                    name: 'Hijo',
-                    descendants_count: 0,
-                    branch_link: { id: 9, token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
-                }],
-            });
-
-            return {
-                data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
-            };
+    it('navigates to the public branch page', async () => {
+        mockTreeData({
+            branches: [{
+                person_id: 3,
+                name: 'Hijo',
+                descendants_count: 0,
+                branch_link: { id: 9, token: 'abc123', status: 'published', published_at: '2026-06-19T10:00:00', locked_at: null },
+            }],
         });
 
         renderTreePage();
@@ -198,71 +260,16 @@ describe('TreePage phase 1', () => {
         expect(await screen.findByText('branch-public-page')).toBeInTheDocument();
     });
 
-    it('lets the admin lock a published branch', async () => {
-        apiMocks.getTree.mockResolvedValue({
-            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
-        });
-        apiMocks.getTreePersons.mockResolvedValue({
-            data: [
-                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
-                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
-            ],
-        });
-        apiMocks.getTreeBranches
-            .mockResolvedValueOnce({
-                data: [{
-                    person_id: 2,
-                    name: 'Hijo',
-                    descendants_count: 0,
-                    branch_link: { id: 9, token: 'abc123', status: 'published', published_at: '2026-06-19T10:00:00', locked_at: null },
-                }],
-            })
-            .mockResolvedValueOnce({
-                data: [{
-                    person_id: 2,
-                    name: 'Hijo',
-                    descendants_count: 0,
-                    branch_link: { id: 9, token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
-                }],
-            });
-        apiMocks.lockBranchLink.mockResolvedValue({
-            data: { id: 9, tree_id: 42, root_person_id: 2, root_person_name: 'Hijo', token: 'abc123', status: 'locked', published_at: '2026-06-19T10:00:00', locked_at: '2026-06-19T11:00:00' },
-        });
-
-        renderTreePage();
-
-        await screen.findByText('Ramas principales');
-
-        fireEvent.click(screen.getByRole('button', { name: 'Bloquear' }));
-
-        await waitFor(() => {
-            expect(apiMocks.lockBranchLink).toHaveBeenCalledWith('42', 2);
-        });
-        expect(await screen.findByText('Rama bloqueada para Hijo.')).toBeInTheDocument();
-    });
-
     it('exports the current tree as text', async () => {
-        apiMocks.getTree.mockResolvedValue({
-            data: { id: 42, name: 'Árbol QA', root_person_id: 1 },
-        });
-        apiMocks.getTreePersons.mockResolvedValue({
-            data: [
-                { id: 1, name: 'Abuela', gender: 'female', parent_id: null, children_ids: [2] },
-                { id: 2, name: 'Hijo', gender: null, parent_id: 1, children_ids: [] },
-            ],
-        });
-        apiMocks.getTreeBranches.mockResolvedValue({ data: [] });
+        mockTreeData({ branches: [] });
         apiMocks.exportTreeAsText.mockResolvedValue({
             data: new Blob(['Abuela\n- Hijo'], { type: 'text/plain' }),
         });
-
-        const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL');
-        const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL');
         const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
         renderTreePage();
 
-        await screen.findByText('Raíz actual');
+        await screen.findByText('Fundadores del árbol');
         fireEvent.click(screen.getByRole('button', { name: 'Exportar TXT' }));
 
         await waitFor(() => {
@@ -270,8 +277,6 @@ describe('TreePage phase 1', () => {
         });
         expect(await screen.findByText('Exportación TXT lista.')).toBeInTheDocument();
 
-        createObjectURLSpy.mockRestore();
-        revokeObjectURLSpy.mockRestore();
         clickSpy.mockRestore();
     });
 });

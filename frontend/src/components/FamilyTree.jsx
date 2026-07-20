@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
     Background,
+    BaseEdge,
     Controls,
     Handle,
     MiniMap,
@@ -21,157 +22,202 @@ import {
 import { toPng } from 'html-to-image';
 import jsPDF from 'jspdf';
 import '@xyflow/react/dist/style.css';
+import { buildFamilyGraph } from './familyGraph';
+
+const getGenderStyles = (gender) => {
+    switch (gender) {
+        case 'male':
+            return {
+                card: 'bg-blue-50 border-blue-400',
+                header: 'bg-blue-100',
+                minimap: '#93c5fd',
+                icon: '♂',
+            };
+        case 'female':
+            return {
+                card: 'bg-pink-50 border-pink-400',
+                header: 'bg-pink-100',
+                minimap: '#fbcfe8',
+                icon: '♀',
+            };
+        case 'other':
+            return {
+                card: 'bg-purple-50 border-purple-400',
+                header: 'bg-purple-100',
+                minimap: '#d8b4fe',
+                icon: '⚧',
+            };
+        default:
+            return {
+                card: 'bg-gray-50 border-gray-400',
+                header: 'bg-gray-100',
+                minimap: '#d1d5db',
+                icon: '?',
+            };
+    }
+};
 
 const PersonNode = ({ data }) => {
-    const getGenderColor = (gender) => {
-        switch (gender) {
-            case 'male':
-                return 'bg-blue-100 border-blue-400';
-            case 'female':
-                return 'bg-pink-100 border-pink-400';
-            case 'other':
-                return 'bg-purple-100 border-purple-400';
-            default:
-                return 'bg-gray-100 border-gray-400';
-        }
+    const styles = getGenderStyles(data.gender);
+    const hiddenHandleStyle = {
+        width: 0,
+        height: 0,
+        minWidth: 0,
+        minHeight: 0,
+        opacity: 0,
+        border: 0,
+        background: 'transparent',
     };
-
-    const getGenderIcon = (gender) => {
-        switch (gender) {
-            case 'male':
-                return '♂';
-            case 'female':
-                return '♀';
-            case 'other':
-                return '⚧';
-            default:
-                return '?';
-        }
-    };
-
-    const isRoot = !data.parent_id;
 
     return (
         <div
-            className={`px-4 py-3 rounded-lg shadow-lg border-2 cursor-pointer transition-all hover:shadow-xl ${isRoot ? 'border-yellow-400 ring-2 ring-yellow-300' : getGenderColor(data.gender)}`}
+            className={`w-44 rounded-lg shadow-lg border-2 cursor-pointer transition-all hover:shadow-xl ${data.isFounder ? 'border-amber-400 ring-2 ring-amber-300 bg-amber-50' : styles.card}`}
             onClick={data.onClick}
         >
-            {!isRoot && (
-                <Handle
-                    id="parent"
-                    type="target"
-                    position={Position.Top}
-                    className="w-2 h-2 bg-gray-500"
-                />
-            )}
-
+            <Handle
+                id="parents"
+                type="target"
+                position={Position.Top}
+                style={hiddenHandleStyle}
+            />
             <Handle
                 id="children"
                 type="source"
                 position={Position.Bottom}
-                className="w-2 h-2 bg-gray-500"
+                style={hiddenHandleStyle}
+            />
+            <Handle
+                id="spouse-left"
+                type="source"
+                position={Position.Left}
+                style={hiddenHandleStyle}
+            />
+            <Handle
+                id="spouse-right"
+                type="source"
+                position={Position.Right}
+                style={hiddenHandleStyle}
             />
 
-            <div className={`${getGenderColor(data.gender)} rounded-t-lg -mx-4 -mt-3 px-4 py-2 mb-2`}>
+            <div className={`${data.isFounder ? 'bg-amber-100' : styles.header} rounded-t-md px-3 py-2`}>
                 <div className="flex items-center gap-2">
-                    <span className="text-2xl">{getGenderIcon(data.gender)}</span>
-                    <span className="font-bold text-sm">{data.label}</span>
+                    {data.photo_url ? (
+                        <img
+                            src={data.photo_url}
+                            alt=""
+                            className="h-8 w-8 rounded-full object-cover border border-white"
+                        />
+                    ) : (
+                        <span className="text-2xl leading-none">{styles.icon}</span>
+                    )}
+                    <span className="font-bold text-sm text-gray-900 break-words">{data.label}</span>
                 </div>
             </div>
-            {isRoot && (
-                <div className="flex justify-center">
-                    <span className="bg-yellow-400 text-yellow-900 text-xs px-2 py-0.5 rounded-full font-semibold">
-                        RAÍZ
+
+            <div className="px-3 py-2 space-y-1 text-center">
+                {data.isFounder && (
+                    <span className="inline-flex bg-amber-400 text-amber-950 text-xs px-2 py-0.5 rounded-full font-semibold">
+                        FUNDADOR
                     </span>
-                </div>
-            )}
-            {data.childrenCount > 0 && (
-                <div className="text-xs text-gray-600 mt-1 text-center">
-                    {data.childrenCount} hijo{data.childrenCount !== 1 ? 's' : ''}
-                </div>
-            )}
+                )}
+                {data.birth_date && (
+                    <div className="text-xs text-gray-600">{data.birth_date}</div>
+                )}
+                {data.childrenCount > 0 && (
+                    <div className="text-xs text-gray-600">
+                        {data.childrenCount} hijo{data.childrenCount !== 1 ? 's' : ''}
+                    </div>
+                )}
+                {data.progenitorCount === 2 && (
+                    <div className="text-xs text-slate-600">2 progenitores</div>
+                )}
+            </div>
         </div>
+    );
+};
+
+const UnionNode = () => {
+    const hiddenHandleStyle = {
+        width: 0,
+        height: 0,
+        minWidth: 0,
+        minHeight: 0,
+        opacity: 0,
+        border: 0,
+        background: 'transparent',
+    };
+
+    return (
+        <div className="w-px h-px pointer-events-none">
+            <Handle
+                id="parents"
+                type="target"
+                position={Position.Top}
+                style={hiddenHandleStyle}
+            />
+            <Handle
+                id="children"
+                type="source"
+                position={Position.Bottom}
+                style={hiddenHandleStyle}
+            />
+        </div>
+    );
+};
+
+const GenealogyEdge = ({ id, sourceX, sourceY, targetX, targetY, data = {}, style = {} }) => {
+    let edgePath;
+
+    if (data.role === 'partner') {
+        edgePath = [
+            `M ${sourceX} ${sourceY}`,
+            `H ${targetX}`,
+            `V ${targetY}`,
+        ].join(' ');
+    } else {
+        const midY = sourceY + Math.max((targetY - sourceY) * 0.45, 36);
+        edgePath = [
+            `M ${sourceX} ${sourceY}`,
+            `V ${midY}`,
+            `H ${targetX}`,
+            `V ${targetY}`,
+        ].join(' ');
+    }
+
+    return (
+        <BaseEdge
+            id={id}
+            path={edgePath}
+            style={{
+                stroke: '#64748b',
+                strokeWidth: 2,
+                fill: 'none',
+                ...style,
+            }}
+        />
     );
 };
 
 const nodeTypes = {
     person: PersonNode,
+    union: UnionNode,
 };
 
-const FamilyTree = forwardRef(({ persons, onPersonClick }, ref) => {
+const edgeTypes = {
+    genealogy: GenealogyEdge,
+};
+
+const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, readOnly = false }, ref) => {
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
 
-    const calculateTreeLayout = useCallback((treePersons) => {
-        const nodes = [];
-        const edges = [];
-
-        const getGeneration = (personId, visited = new Set()) => {
-            if (visited.has(personId)) return 0;
-            visited.add(personId);
-
-            const person = treePersons.find((candidate) => candidate.id === personId);
-            if (!person || !person.parent_id) return 0;
-
-            return 1 + getGeneration(person.parent_id, visited);
-        };
-
-        const personsWithGeneration = treePersons.map((person) => ({
-            ...person,
-            generation: getGeneration(person.id),
-        }));
-
-        const generations = {};
-        personsWithGeneration.forEach((person) => {
-            if (!generations[person.generation]) {
-                generations[person.generation] = [];
-            }
-            generations[person.generation].push(person);
-        });
-
-        const horizontalSpacing = 250;
-        const verticalSpacing = 150;
-
-        Object.keys(generations).forEach((gen) => {
-            const genNumber = parseInt(gen, 10);
-            const personsInGen = generations[gen];
-            const genWidth = personsInGen.length * horizontalSpacing;
-            const startX = -genWidth / 2;
-
-            personsInGen.forEach((person, index) => {
-                const x = startX + (index * horizontalSpacing) + horizontalSpacing / 2;
-                const y = genNumber * verticalSpacing;
-
-                nodes.push({
-                    id: person.id.toString(),
-                    type: 'person',
-                    position: { x, y },
-                    data: {
-                        label: person.name,
-                        gender: person.gender,
-                        parent_id: person.parent_id,
-                        childrenCount: person.children_ids.length,
-                        onClick: () => onPersonClick(person),
-                    },
-                });
-
-                if (person.parent_id) {
-                    edges.push({
-                        id: `edge${person.parent_id}-${person.id}`,
-                        source: person.parent_id.toString(),
-                        target: person.id.toString(),
-                        sourceHandle: 'children',
-                        targetHandle: 'parent',
-                        type: 'default',
-                        animated: false,
-                        style: { stroke: '#94a3b8', strokeWidth: 2 },
-                    });
-                }
-            });
-        });
-
-        return { nodes, edges };
-    }, [onPersonClick]);
+    const calculateTreeLayout = useCallback((treePersons) => (
+        buildFamilyGraph({
+            persons: treePersons,
+            founderIds,
+            onPersonClick: readOnly ? () => {} : onPersonClick,
+        })
+    ), [founderIds, onPersonClick, readOnly]);
 
     const { nodes: layoutNodes, edges: layoutEdges } = useMemo(
         () => calculateTreeLayout(persons),
@@ -189,7 +235,8 @@ const FamilyTree = forwardRef(({ persons, onPersonClick }, ref) => {
 
     useImperativeHandle(ref, () => ({
         async exportAsPdf(fileName = 'family-tree.pdf') {
-            if (!wrapperRef.current || nodes.length === 0) {
+            const personNodes = nodes.filter((node) => node.type === 'person');
+            if (!wrapperRef.current || personNodes.length === 0) {
                 throw new Error('No hay datos suficientes para exportar el árbol');
             }
 
@@ -242,7 +289,17 @@ const FamilyTree = forwardRef(({ persons, onPersonClick }, ref) => {
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
                 onInit={setReactFlowInstance}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                nodesFocusable={false}
+                edgesFocusable={false}
+                elementsSelectable
+                selectNodesOnDrag={false}
+                panOnDrag
+                zoomOnScroll
+                zoomOnPinch
                 fitView
                 minZoom={0.1}
                 maxZoom={2}
@@ -255,19 +312,11 @@ const FamilyTree = forwardRef(({ persons, onPersonClick }, ref) => {
                     className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
                 />
                 <MiniMap
-                    nodeColor={(node) => {
-                        const gender = node.data.gender;
-                        switch (gender) {
-                            case 'male':
-                                return '#93c5fd';
-                            case 'female':
-                                return '#fbcfe8';
-                            case 'other':
-                                return '#d8b4fe';
-                            default:
-                                return '#d1d5db';
-                        }
-                    }}
+                    nodeColor={(node) => (
+                        node.type === 'union'
+                            ? '#64748b'
+                            : getGenderStyles(node.data.gender).minimap
+                    )}
                     maskColor="rgba(0, 0, 0, 0.1)"
                     className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
                 />

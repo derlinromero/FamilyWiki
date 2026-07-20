@@ -1,20 +1,42 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-    createPerson,
     createOrRegenerateBranchLink,
+    createPerson,
     deletePerson,
     exportTreeAsText,
     getTree,
     getTreeBranches,
     getTreePersons,
     lockBranchLink,
-    setTreeRoot,
+    setTreeFounders,
     unlockBranchLink,
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
 import ShareModal from '../components/ShareModal';
+
+const emptyPersonForm = {
+    name: '',
+    gender: '',
+    progenitor_1_id: '',
+    progenitor_2_id: '',
+};
+
+const getProgenitorIds = (person) => person?.progenitor_ids || [];
+
+const formatGender = (gender) => {
+    switch (gender) {
+        case 'male':
+            return 'Masculino';
+        case 'female':
+            return 'Femenino';
+        case 'other':
+            return 'Otro';
+        default:
+            return 'No especificado';
+    }
+};
 
 const TreePage = () => {
     const { treeId } = useParams();
@@ -24,10 +46,14 @@ const TreePage = () => {
     const [persons, setPersons] = useState([]);
     const [branches, setBranches] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [settingRoot, setSettingRoot] = useState(false);
+    const [settingFounders, setSettingFounders] = useState(false);
+    const [founderSelection, setFounderSelection] = useState({
+        founder_person_1_id: '',
+        founder_person_2_id: '',
+    });
+    const [founderError, setFounderError] = useState('');
+    const [founderSuccess, setFounderSuccess] = useState('');
     const [branchActionPersonId, setBranchActionPersonId] = useState(null);
-    const [rootSelection, setRootSelection] = useState('');
-    const [rootError, setRootError] = useState('');
     const [branchActionError, setBranchActionError] = useState('');
     const [branchActionSuccess, setBranchActionSuccess] = useState('');
     const [exportingText, setExportingText] = useState(false);
@@ -39,137 +65,150 @@ const TreePage = () => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedPerson, setSelectedPerson] = useState(null);
     const [showShareModal, setShowShareModal] = useState(false);
-
-    const [formData, setFormData] = useState({
-        name: '',
-        gender: '',
-        parent_id: null,
-        children_ids: []
-    });
-
+    const [formData, setFormData] = useState(emptyPersonForm);
     const [errors, setErrors] = useState({});
     const [submitting, setSubmitting] = useState(false);
 
-    useEffect(() => {
-        loadTreeData();
-    }, [treeId]);
-
-    const loadTreeData = async () => {
+    const loadTreeData = useCallback(async () => {
         setLoading(true);
         try {
             const [treeResponse, personsResponse, branchesResponse] = await Promise.all([
                 getTree(treeId),
                 getTreePersons(treeId),
-                getTreeBranches(treeId)
+                getTreeBranches(treeId),
             ]);
             setTree(treeResponse.data);
             setPersons(personsResponse.data);
             setBranches(branchesResponse.data);
-            setRootSelection(treeResponse.data.root_person_id ? String(treeResponse.data.root_person_id) : '');
+            setFounderSelection({
+                founder_person_1_id: treeResponse.data.founder_person_1_id
+                    ? String(treeResponse.data.founder_person_1_id)
+                    : '',
+                founder_person_2_id: treeResponse.data.founder_person_2_id
+                    ? String(treeResponse.data.founder_person_2_id)
+                    : '',
+            });
         } catch (error) {
             console.error('Error loading tree:', error);
         } finally {
             setLoading(false);
         }
-    };
+    }, [treeId]);
+
+    useEffect(() => {
+        loadTreeData();
+    }, [loadTreeData]);
 
     const personsById = useMemo(
-        () => Object.fromEntries(persons.map(person => [person.id, person])),
+        () => Object.fromEntries(persons.map((person) => [person.id, person])),
         [persons]
     );
 
-    const childrenMap = useMemo(() => {
-        const map = {};
-        persons.forEach(person => {
-            map[person.id] = person.children_ids || [];
+    const founderIds = useMemo(
+        () => [
+            tree?.founder_person_1_id,
+            tree?.founder_person_2_id,
+        ].filter(Boolean),
+        [tree?.founder_person_1_id, tree?.founder_person_2_id]
+    );
+
+    const hasFounder = founderIds.length > 0;
+
+    const childrenByParent = useMemo(() => {
+        const map = Object.fromEntries(persons.map((person) => [person.id, []]));
+        persons.forEach((person) => {
+            getProgenitorIds(person).forEach((parentId) => {
+                if (!map[parentId]) {
+                    map[parentId] = [];
+                }
+                map[parentId].push(person.id);
+            });
         });
         return map;
     }, [persons]);
 
-    const candidateRoots = useMemo(
-        () => persons.filter(person => persons.every(other => person.id === other.id || isAncestor(person.id, other.id))),
-        [persons]
-    );
-
-    function isDescendant(ancestorId, personId) {
-        const person = personsById[personId];
-        if (!person || !person.parent_id) return false;
-        if (person.parent_id === ancestorId) return true;
-        return isDescendant(ancestorId, person.parent_id);
-    }
-
-    function isAncestor(personId, descendantId) {
-        const descendant = personsById[descendantId];
-        if (!descendant || !descendant.parent_id) return false;
-        if (descendant.parent_id === personId) return true;
-        return isAncestor(personId, descendant.parent_id);
-    }
-
-    const getReachableIds = (rootId) => {
-        if (!rootId) return new Set();
-
+    const descendantsByFounder = useMemo(() => {
         const visited = new Set();
-        const queue = [rootId];
+        const queue = [...founderIds];
 
         while (queue.length > 0) {
             const currentId = queue.shift();
             if (visited.has(currentId)) continue;
             visited.add(currentId);
-            (childrenMap[currentId] || []).forEach(childId => queue.push(childId));
+            (childrenByParent[currentId] || []).forEach((childId) => queue.push(childId));
         }
 
+        founderIds.forEach((founderId) => visited.delete(founderId));
         return visited;
-    };
+    }, [childrenByParent, founderIds]);
 
-    const treeRoot = tree?.root_person_id ? personsById[tree.root_person_id] : null;
-    const reachableFromRoot = useMemo(
-        () => getReachableIds(tree?.root_person_id),
-        [tree?.root_person_id, childrenMap]
-    );
-    const outsideRootPersons = useMemo(
-        () => tree?.root_person_id ? persons.filter(person => !reachableFromRoot.has(person.id)) : [],
-        [persons, reachableFromRoot, tree?.root_person_id]
-    );
+    const disconnectedPersons = useMemo(() => {
+        if (!hasFounder) return [];
+        const connectedIds = new Set([...founderIds, ...descendantsByFounder]);
+        return persons.filter((person) => !connectedIds.has(person.id));
+    }, [descendantsByFounder, founderIds, hasFounder, persons]);
 
-    const getAvailableParents = (currentPersonId = null) => {
-        return persons.filter(person => {
+    const founderPeople = founderIds.map((founderId) => personsById[founderId]).filter(Boolean);
+
+    function isDescendant(descendantId, personId, visited = new Set()) {
+        if (visited.has(personId)) return false;
+        visited.add(personId);
+
+        const childIds = childrenByParent[personId] || [];
+        if (childIds.includes(descendantId)) return true;
+
+        return childIds.some((childId) => isDescendant(descendantId, childId, visited));
+    }
+
+    const getAvailableProgenitors = (currentPersonId = null, selectedOtherProgenitorId = '') => (
+        persons.filter((person) => {
             if (currentPersonId && person.id === currentPersonId) return false;
-            if (currentPersonId && isDescendant(currentPersonId, person.id)) return false;
+            if (currentPersonId && isDescendant(person.id, currentPersonId)) return false;
+            if (selectedOtherProgenitorId && person.id === Number(selectedOtherProgenitorId)) return false;
             return true;
-        });
-    };
+        })
+    );
 
-    const getAvailableChildren = (currentPersonId = null) => {
-        return persons.filter(person => {
-            if (currentPersonId && person.id === currentPersonId) return false;
-            if (currentPersonId && isAncestor(person.id, currentPersonId)) return false;
-            if (!person.parent_id) return true;
-            if (currentPersonId && person.parent_id === currentPersonId) return true;
-            return false;
-        });
-    };
+    const buildProgenitorIdsFromForm = () => (
+        [formData.progenitor_1_id, formData.progenitor_2_id]
+            .filter(Boolean)
+            .map((value) => Number(value))
+    );
 
     const validateForm = () => {
         const newErrors = {};
+        const progenitorIds = buildProgenitorIdsFromForm();
+        const isFounder = selectedPerson && founderIds.includes(selectedPerson.id);
 
         if (!formData.name.trim()) {
             newErrors.name = 'El nombre es requerido';
         }
 
-        if (formData.parent_id && selectedPerson && formData.parent_id === selectedPerson.id) {
-            newErrors.parent_id = 'Una persona no puede ser su propio padre';
+        if (progenitorIds.length !== new Set(progenitorIds).size) {
+            newErrors.progenitors = 'No puedes elegir la misma persona dos veces';
         }
 
-        if (formData.children_ids.includes(selectedPerson?.id)) {
-            newErrors.children_ids = 'Una persona no puede ser su propio hijo';
+        if (selectedPerson && progenitorIds.includes(selectedPerson.id)) {
+            newErrors.progenitors = 'Una persona no puede ser su propio progenitor';
         }
 
-        if (tree?.root_person_id && !selectedPerson && formData.parent_id === null) {
-            newErrors.parent_id = 'Con una raíz definida, las nuevas personas deben colgar de alguien';
+        if (selectedPerson && progenitorIds.some((parentId) => isDescendant(parentId, selectedPerson.id))) {
+            newErrors.progenitors = 'No puedes elegir un descendiente como progenitor';
         }
 
-        if (tree?.root_person_id && selectedPerson?.id !== tree.root_person_id && formData.parent_id === null) {
-            newErrors.parent_id = 'Solo la persona raíz puede quedar sin padre';
+        if (progenitorIds.length === 2) {
+            const [firstParent, secondParent] = progenitorIds.map((id) => personsById[id]);
+            if (firstParent?.gender && secondParent?.gender && firstParent.gender === secondParent.gender) {
+                newErrors.progenitors = 'Los dos progenitores deben tener géneros distintos';
+            }
+        }
+
+        if (isFounder && progenitorIds.length > 0) {
+            newErrors.progenitors = 'Una persona fundadora no puede tener progenitores';
+        }
+
+        if (hasFounder && !isFounder && progenitorIds.length === 0) {
+            newErrors.progenitors = 'Toda persona no fundadora debe tener al menos un progenitor';
         }
 
         setErrors(newErrors);
@@ -181,14 +220,22 @@ const TreePage = () => {
     };
 
     const handleOpenAddModal = () => {
+        setSelectedPerson(null);
         setFormData({
-            name: '',
-            gender: '',
-            parent_id: tree?.root_person_id || null,
-            children_ids: []
+            ...emptyPersonForm,
+            progenitor_1_id: tree?.founder_person_1_id ? String(tree.founder_person_1_id) : '',
         });
         setErrors({});
         setShowAddModal(true);
+    };
+
+    const handleAddFounderChild = () => {
+        setFormData((prev) => ({
+            ...prev,
+            progenitor_1_id: tree?.founder_person_1_id ? String(tree.founder_person_1_id) : '',
+            progenitor_2_id: tree?.founder_person_2_id ? String(tree.founder_person_2_id) : '',
+        }));
+        setErrors((prev) => ({ ...prev, progenitors: null }));
     };
 
     const handleAddPerson = async (e) => {
@@ -200,8 +247,7 @@ const TreePage = () => {
             await createPerson(treeId, {
                 name: formData.name.trim(),
                 gender: formData.gender || null,
-                parent_id: formData.parent_id || null,
-                children_ids: formData.children_ids.length > 0 ? formData.children_ids : []
+                progenitor_ids: buildProgenitorIdsFromForm(),
             });
             await loadTreeData();
             setShowAddModal(false);
@@ -214,12 +260,13 @@ const TreePage = () => {
     };
 
     const handleOpenEditModal = (person) => {
+        const progenitorIds = getProgenitorIds(person);
         setSelectedPerson(person);
         setFormData({
             name: person.name,
             gender: person.gender || '',
-            parent_id: person.parent_id || null,
-            children_ids: person.children_ids || []
+            progenitor_1_id: progenitorIds[0] ? String(progenitorIds[0]) : '',
+            progenitor_2_id: progenitorIds[1] ? String(progenitorIds[1]) : '',
         });
         setErrors({});
         setShowEditModal(true);
@@ -234,8 +281,7 @@ const TreePage = () => {
             await updatePerson(treeId, selectedPerson.id, {
                 name: formData.name.trim(),
                 gender: formData.gender || null,
-                parent_id: formData.parent_id === null ? 0 : formData.parent_id,
-                children_ids: formData.children_ids
+                progenitor_ids: buildProgenitorIdsFromForm(),
             });
             await loadTreeData();
             setShowEditModal(false);
@@ -269,51 +315,62 @@ const TreePage = () => {
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
-        setFormData(prev => ({ ...prev, [name]: value }));
+        setFormData((prev) => ({ ...prev, [name]: value }));
         if (errors[name]) {
-            setErrors(prev => ({ ...prev, [name]: null }));
+            setErrors((prev) => ({ ...prev, [name]: null }));
         }
     };
 
-    const handleParentChange = (e) => {
-        const value = e.target.value === '' ? null : parseInt(e.target.value, 10);
-        setFormData(prev => ({ ...prev, parent_id: value }));
-        if (errors.parent_id) {
-            setErrors(prev => ({ ...prev, parent_id: null }));
+    const handleProgenitorChange = (fieldName, value) => {
+        setFormData((prev) => ({ ...prev, [fieldName]: value }));
+        if (errors.progenitors) {
+            setErrors((prev) => ({ ...prev, progenitors: null }));
         }
     };
 
-    const handleChildrenChange = (childId) => {
-        setFormData(prev => {
-            const isSelected = prev.children_ids.includes(childId);
-            return {
-                ...prev,
-                children_ids: isSelected
-                    ? prev.children_ids.filter(id => id !== childId)
-                    : [...prev.children_ids, childId]
-            };
-        });
-        if (errors.children_ids) {
-            setErrors(prev => ({ ...prev, children_ids: null }));
-        }
+    const handleFounderSelectionChange = (fieldName, value) => {
+        setFounderSelection((prev) => ({ ...prev, [fieldName]: value }));
+        setFounderError('');
+        setFounderSuccess('');
     };
 
-    const handleSetRoot = async () => {
-        if (!rootSelection) {
-            setRootError('Selecciona una persona para definir la raíz');
+    const handleSetFounders = async () => {
+        const founderPerson1Id = founderSelection.founder_person_1_id
+            ? Number(founderSelection.founder_person_1_id)
+            : null;
+        const founderPerson2Id = founderSelection.founder_person_2_id
+            ? Number(founderSelection.founder_person_2_id)
+            : null;
+
+        if (!founderPerson1Id) {
+            setFounderError('Selecciona el fundador 1 para activar la descendencia');
             return;
         }
 
-        setSettingRoot(true);
-        setRootError('');
+        if (founderPerson1Id === founderPerson2Id) {
+            setFounderError('Los dos fundadores no pueden ser la misma persona');
+            return;
+        }
+
+        const founder1 = personsById[founderPerson1Id];
+        const founder2 = founderPerson2Id ? personsById[founderPerson2Id] : null;
+        if (founder1 && founder2 && founder1.gender && founder2.gender && founder1.gender === founder2.gender) {
+            setFounderError('Los fundadores seleccionados tienen el mismo género');
+            return;
+        }
+
+        setSettingFounders(true);
+        setFounderError('');
+        setFounderSuccess('');
         try {
-            await setTreeRoot(treeId, parseInt(rootSelection, 10));
+            await setTreeFounders(treeId, founderPerson1Id, founderPerson2Id);
             await loadTreeData();
+            setFounderSuccess('Fundadores actualizados.');
         } catch (error) {
-            console.error('Error setting root:', error);
-            setRootError(error.response?.data?.detail || 'No se pudo definir la raíz');
+            console.error('Error setting founders:', error);
+            setFounderError(error.response?.data?.detail || 'No se pudieron guardar los fundadores');
         } finally {
-            setSettingRoot(false);
+            setSettingFounders(false);
         }
     };
 
@@ -344,9 +401,7 @@ const TreePage = () => {
     };
 
     const handleCopyBranchLink = async (branch) => {
-        if (!branch.branch_link?.token) {
-            return;
-        }
+        if (!branch.branch_link?.token) return;
 
         setBranchActionError('');
         setBranchActionSuccess('');
@@ -360,9 +415,7 @@ const TreePage = () => {
     };
 
     const handleToggleBranchLock = async (branch) => {
-        if (!branch.branch_link) {
-            return;
-        }
+        if (!branch.branch_link) return;
 
         const isLocked = branch.branch_link.status === 'locked';
         setBranchActionPersonId(branch.person_id);
@@ -400,7 +453,7 @@ const TreePage = () => {
             .normalize('NFD')
             .replace(/[\u0300-\u036f]/g, '')
             .replace(/[^a-zA-Z0-9._-]+/g, '_')
-            .replace(/^[_\.]+|[_\.]+$/g, '');
+            .replace(/^[_\\.]+|[_\\.]+$/g, '');
 
         return normalized || 'arbol';
     };
@@ -447,6 +500,71 @@ const TreePage = () => {
         }
     };
 
+    const renderProgenitorFields = (isFounderPerson = false) => (
+        <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+                <label className="block text-sm font-medium text-gray-700">
+                    Progenitores
+                </label>
+                {tree?.founder_person_1_id && tree?.founder_person_2_id && !isFounderPerson && (
+                    <button
+                        type="button"
+                        onClick={handleAddFounderChild}
+                        className="text-xs font-medium text-blue-700 hover:text-blue-800"
+                    >
+                        Asignar ambos fundadores
+                    </button>
+                )}
+            </div>
+
+            {isFounderPerson ? (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-sm text-amber-800">
+                    Esta persona es fundadora y no puede tener progenitores.
+                </div>
+            ) : (
+                <>
+                    <select
+                        value={formData.progenitor_1_id}
+                        onChange={(e) => handleProgenitorChange('progenitor_1_id', e.target.value)}
+                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                            errors.progenitors ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                        }`}
+                    >
+                        <option value="">Progenitor 1</option>
+                        {getAvailableProgenitors(selectedPerson?.id, formData.progenitor_2_id).map((person) => (
+                            <option key={person.id} value={person.id}>
+                                {person.name} - {formatGender(person.gender)}
+                            </option>
+                        ))}
+                    </select>
+
+                    <select
+                        value={formData.progenitor_2_id}
+                        onChange={(e) => handleProgenitorChange('progenitor_2_id', e.target.value)}
+                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                            errors.progenitors ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                        }`}
+                    >
+                        <option value="">Progenitor 2 opcional</option>
+                        {getAvailableProgenitors(selectedPerson?.id, formData.progenitor_1_id).map((person) => (
+                            <option key={person.id} value={person.id}>
+                                {person.name} - {formatGender(person.gender)}
+                            </option>
+                        ))}
+                    </select>
+
+                    {!hasFounder && (
+                        <p className="text-xs text-gray-500">
+                            Sin fundadores definidos puedes crear personas sueltas para preparar el núcleo inicial.
+                        </p>
+                    )}
+                </>
+            )}
+
+            {errors.progenitors && <p className="text-red-500 text-sm">{errors.progenitors}</p>}
+        </div>
+    );
+
     if (loading) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -474,23 +592,22 @@ const TreePage = () => {
                     <div className="flex gap-3">
                         <button
                             onClick={handleExportText}
-                            disabled={exportingText || persons.length === 0 || !tree?.root_person_id}
+                            disabled={exportingText || persons.length === 0 || !hasFounder}
                             className="bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition font-medium disabled:opacity-50"
                         >
                             {exportingText ? 'Exportando TXT...' : 'Exportar TXT'}
                         </button>
                         <button
                             onClick={handleExportPdf}
-                            disabled={exportingPdf || persons.length === 0 || !tree?.root_person_id}
+                            disabled={exportingPdf || persons.length === 0 || !hasFounder}
                             className="bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition font-medium disabled:opacity-50"
                         >
                             {exportingPdf ? 'Exportando PDF...' : 'Exportar PDF'}
                         </button>
                         <button
                             onClick={handleOpenShareModal}
-                            className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition font-medium flex items-center gap-2"
+                            className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition font-medium"
                         >
-                            <span>🔗</span>
                             Compartir
                         </button>
                         <button
@@ -506,60 +623,72 @@ const TreePage = () => {
             <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
                 <section className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
                     <div className="bg-white rounded-lg shadow p-5">
-                        <h2 className="text-lg font-semibold text-gray-800 mb-3">Raíz del árbol</h2>
-                        {treeRoot ? (
-                            <div className="space-y-3">
-                                <div className="flex items-center justify-between gap-3 border border-amber-200 bg-amber-50 rounded-lg px-4 py-3">
-                                    <div>
-                                        <p className="text-sm text-amber-800">Raíz actual</p>
-                                        <p className="font-semibold text-amber-950">{treeRoot.name}</p>
+                        <h2 className="text-lg font-semibold text-gray-800 mb-3">Fundadores del árbol</h2>
+                        {founderPeople.length > 0 && (
+                            <div className="grid gap-3 sm:grid-cols-2 mb-4">
+                                {founderPeople.map((founder, index) => (
+                                    <div key={founder.id} className="border border-amber-200 bg-amber-50 rounded-lg px-4 py-3">
+                                        <p className="text-sm text-amber-800">Fundador {index + 1}</p>
+                                        <p className="font-semibold text-amber-950">{founder.name}</p>
+                                        <p className="text-xs text-amber-800">{formatGender(founder.gender)} · ID {founder.id}</p>
                                     </div>
-                                    <span className="text-xs font-medium text-amber-800 bg-amber-100 px-2 py-1 rounded-full">
-                                        ID {treeRoot.id}
-                                    </span>
-                                </div>
-                                <p className="text-sm text-gray-600">
-                                    Toda persona del árbol debe quedar dentro del subárbol de esta raíz.
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="space-y-4">
-                                <p className="text-sm text-gray-600">
-                                    Define una raíz solo cuando todo el árbol ya quede contenido dentro de esa persona.
-                                </p>
-                                <div className="flex gap-3">
-                                    <select
-                                        value={rootSelection}
-                                        onChange={(e) => setRootSelection(e.target.value)}
-                                        className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                    >
-                                        <option value="">Selecciona una persona</option>
-                                        {candidateRoots.map(person => (
-                                            <option key={person.id} value={person.id}>
-                                                {person.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    <button
-                                        onClick={handleSetRoot}
-                                        disabled={settingRoot || !rootSelection}
-                                        className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 disabled:opacity-50"
-                                    >
-                                        {settingRoot ? 'Guardando...' : 'Definir raíz'}
-                                    </button>
-                                </div>
-                                {candidateRoots.length === 0 && persons.length > 0 && (
-                                    <div className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                                        No hay una persona que cubra todo el árbol todavía. Reubica o elimina nodos sueltos primero.
-                                    </div>
-                                )}
-                                {rootError && (
-                                    <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
-                                        {rootError}
-                                    </div>
-                                )}
+                                ))}
                             </div>
                         )}
+
+                        <div className="space-y-3">
+                            <p className="text-sm text-gray-600">
+                                Define uno o dos fundadores para activar la descendencia del árbol.
+                            </p>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <select
+                                    value={founderSelection.founder_person_1_id}
+                                    onChange={(e) => handleFounderSelectionChange('founder_person_1_id', e.target.value)}
+                                    className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <option value="">Fundador 1</option>
+                                    {persons.map((person) => (
+                                        <option key={person.id} value={person.id}>
+                                            {person.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <select
+                                    value={founderSelection.founder_person_2_id}
+                                    onChange={(e) => handleFounderSelectionChange('founder_person_2_id', e.target.value)}
+                                    className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <option value="">Fundador 2 opcional</option>
+                                    {persons.map((person) => (
+                                        <option key={person.id} value={person.id}>
+                                            {person.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <button
+                                onClick={handleSetFounders}
+                                disabled={settingFounders || persons.length === 0}
+                                className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 disabled:opacity-50"
+                            >
+                                {settingFounders ? 'Guardando...' : 'Guardar fundadores'}
+                            </button>
+                            {!hasFounder && (
+                                <div className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                                    Puedes crear personas sueltas mientras preparas el núcleo inicial. Los descendientes se habilitan cuando guardes el fundador 1.
+                                </div>
+                            )}
+                            {founderError && (
+                                <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                                    {founderError}
+                                </div>
+                            )}
+                            {founderSuccess && (
+                                <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                                    {founderSuccess}
+                                </div>
+                            )}
+                        </div>
                     </div>
 
                     <div className="bg-white rounded-lg shadow p-5">
@@ -574,13 +703,13 @@ const TreePage = () => {
                                 {branchActionSuccess}
                             </div>
                         )}
-                        {!tree?.root_person_id ? (
-                            <p className="text-sm text-gray-500">Define la raíz para identificar las ramas principales.</p>
+                        {!hasFounder ? (
+                            <p className="text-sm text-gray-500">Define el fundador 1 para identificar las ramas principales.</p>
                         ) : branches.length === 0 ? (
-                            <p className="text-sm text-gray-500">La raíz aún no tiene hijos directos.</p>
+                            <p className="text-sm text-gray-500">El núcleo fundador aún no tiene ramas principales.</p>
                         ) : (
                             <div className="space-y-3">
-                                {branches.map(branch => (
+                                {branches.map((branch) => (
                                     <div key={branch.person_id} className="border border-gray-200 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
                                         <div>
                                             <p className="font-medium text-gray-800">{branch.name}</p>
@@ -653,14 +782,31 @@ const TreePage = () => {
                     </div>
                 </section>
 
-                {tree?.root_person_id && outsideRootPersons.length > 0 && (
+                {hasFounder && (
+                    <section className="grid gap-4 md:grid-cols-3">
+                        <div className="bg-white rounded-lg shadow p-4">
+                            <p className="text-sm text-gray-500">Fundadores</p>
+                            <p className="text-2xl font-bold text-gray-800">{founderIds.length}</p>
+                        </div>
+                        <div className="bg-white rounded-lg shadow p-4">
+                            <p className="text-sm text-gray-500">Total de descendientes</p>
+                            <p className="text-2xl font-bold text-gray-800">{descendantsByFounder.size}</p>
+                        </div>
+                        <div className="bg-white rounded-lg shadow p-4">
+                            <p className="text-sm text-gray-500">Personas sin conectar</p>
+                            <p className="text-2xl font-bold text-gray-800">{disconnectedPersons.length}</p>
+                        </div>
+                    </section>
+                )}
+
+                {disconnectedPersons.length > 0 && (
                     <section className="bg-red-50 border border-red-200 rounded-lg p-4">
-                        <h2 className="text-sm font-semibold text-red-800 mb-2">Personas fuera de la raíz</h2>
+                        <h2 className="text-sm font-semibold text-red-800 mb-2">Personas fuera del núcleo fundador</h2>
                         <p className="text-sm text-red-700 mb-3">
-                            Este árbol no puede quedar así. Reubica o elimina estas personas para cumplir la estructura de raíz única.
+                            Revisa estas personas cuando termines de definir fundadores y progenitores.
                         </p>
                         <div className="flex flex-wrap gap-2">
-                            {outsideRootPersons.map(person => (
+                            {disconnectedPersons.map((person) => (
                                 <button
                                     key={person.id}
                                     onClick={() => handleOpenEditModal(person)}
@@ -677,7 +823,7 @@ const TreePage = () => {
                     <div className="bg-white rounded-lg shadow p-12 text-center">
                         <div className="text-6xl mb-4">🌳</div>
                         <p className="text-gray-500 text-lg mb-4">No hay personas en este árbol aún.</p>
-                        <p className="text-gray-400 text-sm mb-6">Comienza agregando la primera persona de tu árbol genealógico.</p>
+                        <p className="text-gray-400 text-sm mb-6">Comienza agregando candidatos a fundadores.</p>
                         <button
                             onClick={handleOpenAddModal}
                             className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition font-medium"
@@ -686,24 +832,12 @@ const TreePage = () => {
                         </button>
                     </div>
                 ) : (
-                    <>
-                        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                            <div className="flex items-start gap-3">
-                                <span className="text-2xl">💡</span>
-                                <div className="flex-1">
-                                    <p className="text-blue-800 font-medium mb-1">Cómo usar el árbol</p>
-                                    <ul className="text-blue-700 text-sm space-y-1">
-                                        <li>• Click en una persona para editarla.</li>
-                                        <li>• Arrastra para mover el árbol.</li>
-                                        <li>• Usa scroll para zoom.</li>
-                                        <li>• La raíz queda resaltada cuando ya fue definida.</li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </div>
-
-                        <FamilyTree ref={familyTreeRef} persons={persons} onPersonClick={handleOpenEditModal} />
-                    </>
+                    <FamilyTree
+                        ref={familyTreeRef}
+                        persons={persons}
+                        founderIds={founderIds}
+                        onPersonClick={handleOpenEditModal}
+                    />
                 )}
             </div>
 
@@ -732,9 +866,7 @@ const TreePage = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Género
-                                    </label>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Género</label>
                                     <select
                                         name="gender"
                                         value={formData.gender}
@@ -748,55 +880,7 @@ const TreePage = () => {
                                     </select>
                                 </div>
 
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Padre/Madre
-                                    </label>
-                                    <select
-                                        value={formData.parent_id || ''}
-                                        onChange={handleParentChange}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.parent_id ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        }`}
-                                    >
-                                        <option value="">Sin padre</option>
-                                        {getAvailableParents().map(person => (
-                                            <option key={person.id} value={person.id}>
-                                                {person.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    {tree?.root_person_id && (
-                                        <p className="text-xs text-gray-500 mt-1">
-                                            Con una raíz definida, las nuevas personas deben agregarse dentro de esa estructura.
-                                        </p>
-                                    )}
-                                    {errors.parent_id && <p className="text-red-500 text-sm mt-1">{errors.parent_id}</p>}
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Hijos (opcional)
-                                    </label>
-                                    <div className="border border-gray-300 rounded-lg p-3 max-h-40 overflow-y-auto">
-                                        {getAvailableChildren().length === 0 ? (
-                                            <p className="text-sm text-gray-500 italic">No hay personas disponibles</p>
-                                        ) : (
-                                            getAvailableChildren().map(person => (
-                                                <label key={person.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-gray-50 rounded px-2">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={formData.children_ids.includes(person.id)}
-                                                        onChange={() => handleChildrenChange(person.id)}
-                                                        className="rounded text-blue-600 focus:ring-blue-500"
-                                                    />
-                                                    <span className="text-sm">{person.name}</span>
-                                                </label>
-                                            ))
-                                        )}
-                                    </div>
-                                    {errors.children_ids && <p className="text-red-500 text-sm mt-1">{errors.children_ids}</p>}
-                                </div>
+                                {renderProgenitorFields(false)}
 
                                 {errors.submit && (
                                     <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
@@ -863,9 +947,7 @@ const TreePage = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Género
-                                    </label>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Género</label>
                                     <select
                                         name="gender"
                                         value={formData.gender}
@@ -879,56 +961,7 @@ const TreePage = () => {
                                     </select>
                                 </div>
 
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Padre/Madre
-                                    </label>
-                                    <select
-                                        value={formData.parent_id || ''}
-                                        onChange={handleParentChange}
-                                        disabled={selectedPerson.id === tree?.root_person_id}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.parent_id ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        } disabled:bg-gray-100 disabled:text-gray-500`}
-                                    >
-                                        <option value="">Sin padre</option>
-                                        {getAvailableParents(selectedPerson.id).map(person => (
-                                            <option key={person.id} value={person.id}>
-                                                {person.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    {selectedPerson.id === tree?.root_person_id ? (
-                                        <p className="text-xs text-gray-500 mt-1">La raíz del árbol no puede convertirse en hija de otra persona.</p>
-                                    ) : (
-                                        <p className="text-xs text-gray-500 mt-1">No puedes seleccionar a esta persona ni a sus descendientes.</p>
-                                    )}
-                                    {errors.parent_id && <p className="text-red-500 text-sm mt-1">{errors.parent_id}</p>}
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Hijos
-                                    </label>
-                                    <div className="border border-gray-300 rounded-lg p-3 max-h-40 overflow-y-auto">
-                                        {getAvailableChildren(selectedPerson.id).length === 0 ? (
-                                            <p className="text-sm text-gray-500 italic">No hay personas disponibles</p>
-                                        ) : (
-                                            getAvailableChildren(selectedPerson.id).map(person => (
-                                                <label key={person.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-gray-50 rounded px-2">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={formData.children_ids.includes(person.id)}
-                                                        onChange={() => handleChildrenChange(person.id)}
-                                                        className="rounded text-blue-600 focus:ring-blue-500"
-                                                    />
-                                                    <span className="text-sm">{person.name}</span>
-                                                </label>
-                                            ))
-                                        )}
-                                    </div>
-                                    {errors.children_ids && <p className="text-red-500 text-sm mt-1">{errors.children_ids}</p>}
-                                </div>
+                                {renderProgenitorFields(founderIds.includes(selectedPerson.id))}
 
                                 {errors.submit && (
                                     <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
@@ -970,7 +1003,7 @@ const TreePage = () => {
                                     ¿Estás seguro de que deseas eliminar a <strong>{selectedPerson.name}</strong>?
                                 </p>
 
-                                {selectedPerson.children_ids.length > 0 && (
+                                {(childrenByParent[selectedPerson.id] || []).length > 0 && (
                                     <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
                                         <p className="text-yellow-800 font-medium mb-2">Advertencia</p>
                                         <p className="text-yellow-700 text-sm">

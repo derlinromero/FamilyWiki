@@ -218,6 +218,26 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         )
         self.assertIn('attachment; filename="Arbol_Exportable.txt"', response.headers["content-disposition"])
 
+    def test_export_tree_as_text_uses_two_founder_nucleus(self):
+        tree = self.create_tree("Núcleo Exportable")
+        tree_id = tree["id"]
+
+        founder_1 = self.create_person(tree_id, "Ana", gender="female")
+        founder_2 = self.create_person(tree_id, "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree_id, founder_1.json()["id"], founder_2.json()["id"]).status_code, 200)
+        child_b = self.create_person(tree_id, "Maria", progenitor_ids=[founder_1.json()["id"], founder_2.json()["id"]])
+        child_a = self.create_person(tree_id, "Carlos", progenitor_ids=[founder_1.json()["id"], founder_2.json()["id"]])
+
+        self.assertEqual(child_a.status_code, 201, child_a.text)
+        self.assertEqual(child_b.status_code, 201, child_b.text)
+
+        response = self.export_tree_as_text(tree_id)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.text.strip(),
+            "Ana y Luis\n- Carlos\n- Maria",
+        )
+
     def test_export_tree_requires_founder(self):
         tree = self.create_tree()
         tree_id = tree["id"]
