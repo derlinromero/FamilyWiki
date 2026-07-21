@@ -98,7 +98,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
                 "token": branch["token"],
                 "status": "draft",
                 "tree_name": "Tree Test",
-                "root_person": {"id": child["id"], "name": "Hijo"},
+                "root_person": {"id": child["id"], "name": "Hijo", "gender": "male"},
                 "draft": {"persons": [], "relationships": []},
             },
         )
@@ -164,6 +164,24 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
         self.assertEqual(response.status_code, 422, response.text)
         self.assertIn("duplicados bajo el mismo padre", response.json()["detail"])
+
+    def test_reject_two_progenitors_with_same_gender_when_one_is_branch_root(self):
+        _, _, _, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {"local_key": "parent-2", "name": "Pedro", "gender": "male"},
+                {"local_key": "child", "name": "Ana", "gender": "female"},
+            ],
+            "relationships": [
+                {"parent_key": None, "child_key": "parent-2"},
+                {"parent_key": None, "child_key": "child"},
+                {"parent_key": "parent-2", "child_key": "child"},
+            ],
+        }
+
+        response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn("géneros distintos", response.json()["detail"])
 
     def test_allow_read_and_block_write_for_published_branch(self):
         _, _, child, branch = self.create_branch_link()

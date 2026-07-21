@@ -24,94 +24,172 @@ function normalizeName(name) {
     return name.trim().replace(/\s+/g, ' ');
 }
 
-function buildNodesByParent(draft) {
+function buildDraftGraph(draft) {
     const personsByKey = Object.fromEntries(draft.persons.map((person) => [person.local_key, person]));
     const childrenByParent = new Map();
+    const parentsByChild = new Map();
 
     draft.relationships.forEach((relationship) => {
         const parentKey = relationship.parent_key ?? null;
         const nextChildren = childrenByParent.get(parentKey) || [];
-        const childPerson = personsByKey[relationship.child_key];
-        if (childPerson) {
-            nextChildren.push(childPerson);
+        if (personsByKey[relationship.child_key] && !nextChildren.includes(relationship.child_key)) {
+            nextChildren.push(relationship.child_key);
             childrenByParent.set(parentKey, nextChildren);
         }
+
+        const nextParents = parentsByChild.get(relationship.child_key) || [];
+        nextParents.push(parentKey);
+        parentsByChild.set(relationship.child_key, nextParents);
     });
 
-    return { personsByKey, childrenByParent };
+    return { personsByKey, childrenByParent, parentsByChild };
 }
 
 function buildPreviewTree(rootName, draft) {
-    const { personsByKey, childrenByParent } = buildNodesByParent(draft);
+    const { personsByKey, childrenByParent } = buildDraftGraph(draft);
+    const visited = new Set();
 
     function buildNode(localKey = null) {
         if (localKey === null) {
             return {
                 local_key: null,
                 name: rootName,
-                children: (childrenByParent.get(null) || []).map((child) => buildNode(child.local_key)),
+                children: (childrenByParent.get(null) || []).map((childKey) => buildNode(childKey)).filter(Boolean),
             };
         }
 
+        if (visited.has(localKey)) {
+            return null;
+        }
+        visited.add(localKey);
+
         const person = personsByKey[localKey];
+        if (!person) {
+            return null;
+        }
         return {
             local_key: localKey,
             name: person.name,
-            children: (childrenByParent.get(localKey) || []).map((child) => buildNode(child.local_key)),
+            gender: person.gender,
+            children: (childrenByParent.get(localKey) || []).map((childKey) => buildNode(childKey)).filter(Boolean),
         };
     }
 
     return buildNode(null);
 }
 
-function collectDuplicateWarnings(rootName, draft) {
-    const { personsByKey } = buildNodesByParent(draft);
+function hasPath(childrenByParent, fromKey, toKey) {
+    const pending = [...(childrenByParent.get(fromKey) || [])];
+    const visited = new Set();
+
+    while (pending.length > 0) {
+        const currentKey = pending.pop();
+        if (currentKey === toKey) return true;
+        if (visited.has(currentKey)) continue;
+        visited.add(currentKey);
+        pending.push(...(childrenByParent.get(currentKey) || []));
+    }
+
+    return false;
+}
+
+function collectReachableKeys(childrenByParent) {
+    const reachable = new Set();
+    const pending = [...(childrenByParent.get(null) || [])];
+
+    while (pending.length > 0) {
+        const currentKey = pending.pop();
+        if (reachable.has(currentKey)) continue;
+        reachable.add(currentKey);
+        pending.push(...(childrenByParent.get(currentKey) || []));
+    }
+
+    return reachable;
+}
+
+function collectDraftValidationIssues(rootPerson, draft) {
+    const { personsByKey, childrenByParent, parentsByChild } = buildDraftGraph(draft);
     const namesByParent = new Map();
-    const warnings = [];
+    const issues = [];
+    const seenRelationships = new Set();
 
     draft.relationships.forEach((relationship) => {
         const parentKey = relationship.parent_key ?? null;
+        const relationshipKey = `${parentKey ?? '__ROOT__'}:${relationship.child_key}`;
         const child = personsByKey[relationship.child_key];
-        if (!child) return;
+        if (!child) {
+            issues.push(`Relación inválida: no existe la persona ${relationship.child_key}.`);
+            return;
+        }
+        if (parentKey !== null && !personsByKey[parentKey]) {
+            issues.push(`Relación inválida: no existe el progenitor ${parentKey}.`);
+            return;
+        }
+        if (parentKey === relationship.child_key) {
+            issues.push('Una persona no puede ser su propio progenitor.');
+        }
+        if (seenRelationships.has(relationshipKey)) {
+            issues.push('No se permiten relaciones duplicadas en el borrador.');
+        }
+        seenRelationships.add(relationshipKey);
 
         const normalizedChildName = normalizeName(child.name).toLowerCase();
         const seenNames = namesByParent.get(parentKey) || new Set();
         if (seenNames.has(normalizedChildName)) {
-            const parentName = parentKey === null ? rootName : personsByKey[parentKey]?.name || 'este padre';
-            warnings.push(`Nombre duplicado bajo ${parentName}: ${child.name}`);
+            const parentName = parentKey === null ? rootPerson.name : personsByKey[parentKey]?.name || 'este progenitor';
+            issues.push(`Nombre duplicado bajo ${parentName}: ${child.name}`);
         }
         seenNames.add(normalizedChildName);
         namesByParent.set(parentKey, seenNames);
     });
 
-    return warnings;
+    draft.persons.forEach((person) => {
+        const parents = parentsByChild.get(person.local_key) || [];
+        if (parents.length < 1) {
+            issues.push(`${person.name} debe tener al menos un progenitor dentro de la rama.`);
+        }
+        if (parents.length > 2) {
+            issues.push(`${person.name} no puede tener más de dos progenitores.`);
+        }
+        if (parents.length === 2) {
+            const genders = parents.map((parentKey) => (
+                parentKey === null ? rootPerson.gender : personsByKey[parentKey]?.gender
+            ));
+            if (genders[0] && genders[1] && genders[0] === genders[1]) {
+                issues.push(`${person.name} tiene dos progenitores del mismo género.`);
+            }
+        }
+        parents.forEach((parentKey) => {
+            if (parentKey !== null && hasPath(childrenByParent, person.local_key, parentKey)) {
+                issues.push(`${person.name} tiene una relación que genera un ciclo.`);
+            }
+        });
+    });
+
+    const reachable = collectReachableKeys(childrenByParent);
+    draft.persons.forEach((person) => {
+        if (!reachable.has(person.local_key)) {
+            issues.push(`${person.name} no está conectado a la raíz de la rama.`);
+        }
+    });
+
+    return Array.from(new Set(issues));
 }
 
 function removeDraftSubtree(draft, rootKey) {
-    const childrenByParent = new Map();
-    draft.relationships.forEach((relationship) => {
-        const parentKey = relationship.parent_key ?? null;
-        const nextChildren = childrenByParent.get(parentKey) || [];
-        nextChildren.push(relationship.child_key);
-        childrenByParent.set(parentKey, nextChildren);
-    });
-
-    const pending = [rootKey];
-    const toDelete = new Set();
-
-    while (pending.length > 0) {
-        const currentKey = pending.pop();
-        if (toDelete.has(currentKey)) continue;
-        toDelete.add(currentKey);
-        (childrenByParent.get(currentKey) || []).forEach((childKey) => pending.push(childKey));
-    }
+    const initialPersons = draft.persons.filter((person) => person.local_key !== rootKey);
+    const initialRelationships = draft.relationships.filter(
+        (relationship) => relationship.child_key !== rootKey && relationship.parent_key !== rootKey
+    );
+    const { childrenByParent } = buildDraftGraph({ persons: initialPersons, relationships: initialRelationships });
+    const reachable = collectReachableKeys(childrenByParent);
 
     return {
-        persons: draft.persons.filter((person) => !toDelete.has(person.local_key)),
+        persons: initialPersons.filter((person) => reachable.has(person.local_key)),
         relationships: draft.relationships.filter(
             (relationship) =>
-                !toDelete.has(relationship.child_key) &&
-                (relationship.parent_key === null || !toDelete.has(relationship.parent_key))
+                reachable.has(relationship.child_key) &&
+                (relationship.parent_key === null || reachable.has(relationship.parent_key))
         ),
     };
 }
@@ -143,6 +221,7 @@ const BranchPage = () => {
     const [newChildGender, setNewChildGender] = useState('');
     const [editingKey, setEditingKey] = useState(null);
     const [editingName, setEditingName] = useState('');
+    const [editingGender, setEditingGender] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [publishing, setPublishing] = useState(false);
@@ -197,17 +276,17 @@ const BranchPage = () => {
         () => branch ? buildPreviewTree(branch.root_person.name, draft) : null,
         [branch, draft]
     );
-    const duplicateWarnings = useMemo(
-        () => branch ? collectDuplicateWarnings(branch.root_person.name, draft) : [],
+    const validationIssues = useMemo(
+        () => branch ? collectDraftValidationIssues(branch.root_person, draft) : [],
         [branch, draft]
     );
-    const hasValidationIssues = duplicateWarnings.length > 0;
+    const hasValidationIssues = validationIssues.length > 0;
     const parentOptions = useMemo(
         () => branch ? getParentOptions(branch.root_person, draft) : [],
         [branch, draft]
     );
-    const { personsByKey, childrenByParent } = useMemo(
-        () => buildNodesByParent(draft),
+    const { personsByKey, childrenByParent, parentsByChild } = useMemo(
+        () => buildDraftGraph(draft),
         [draft]
     );
 
@@ -216,8 +295,8 @@ const BranchPage = () => {
         : personsByKey[selectedParent]?.name;
 
     const currentChildren = selectedParent === '__ROOT__'
-        ? (childrenByParent.get(null) || [])
-        : (childrenByParent.get(selectedParent) || []);
+        ? (childrenByParent.get(null) || []).map((childKey) => personsByKey[childKey]).filter(Boolean)
+        : (childrenByParent.get(selectedParent) || []).map((childKey) => personsByKey[childKey]).filter(Boolean);
 
     const updateDraft = (updater) => {
         setDraft((currentDraft) => {
@@ -426,12 +505,34 @@ const BranchPage = () => {
     const handleStartEditing = (node) => {
         setEditingKey(node.local_key);
         setEditingName(node.name);
+        setEditingGender(personsByKey[node.local_key]?.gender || '');
     };
 
     const handleSaveNodeName = (localKey) => {
         const normalizedName = normalizeName(editingName);
         if (!normalizedName) {
             setError('El nombre no puede estar vacío.');
+            return;
+        }
+        if (!editingGender) {
+            setError('Selecciona el género antes de guardar.');
+            return;
+        }
+
+        const existingPerson = personsByKey[localKey];
+        const wouldBreakTwoProgenitorRule = draft.persons.some((person) => {
+            const parents = parentsByChild.get(person.local_key) || [];
+            if (!parents.includes(localKey) || parents.length !== 2) return false;
+            const genders = parents.map((parentKey) => {
+                if (parentKey === localKey) return editingGender;
+                if (parentKey === null) return branch.root_person.gender;
+                return personsByKey[parentKey]?.gender;
+            });
+            return genders[0] && genders[1] && genders[0] === genders[1];
+        });
+
+        if (wouldBreakTwoProgenitorRule) {
+            setError(`No se puede cambiar el género de ${existingPerson?.name || 'esta persona'} porque dejaría dos progenitores del mismo género.`);
             return;
         }
 
@@ -451,12 +552,13 @@ const BranchPage = () => {
             ...currentDraft,
             persons: currentDraft.persons.map((person) => (
                 person.local_key === localKey
-                    ? { ...person, name: normalizedName }
+                    ? { ...person, name: normalizedName, gender: editingGender }
                     : person
             )),
         }));
         setEditingKey(null);
         setEditingName('');
+        setEditingGender('');
     };
 
     const handleDeleteNode = (localKey) => {
@@ -491,13 +593,23 @@ const BranchPage = () => {
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div className="min-w-0 flex-1">
                         {editingKey === node.local_key && node.local_key !== null ? (
-                            <div className="flex flex-col gap-2 sm:flex-row">
+                            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_auto]">
                                 <input
                                     value={editingName}
                                     onChange={(event) => setEditingName(event.target.value)}
                                     className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
                                     aria-label={`Editar nombre de ${node.name}`}
                                 />
+                                <select
+                                    value={editingGender}
+                                    onChange={(event) => setEditingGender(event.target.value)}
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
+                                    aria-label={`Editar género de ${node.name}`}
+                                >
+                                    <option value="">Género</option>
+                                    <option value="male">Masculino</option>
+                                    <option value="female">Femenino</option>
+                                </select>
                                 <div className="flex gap-2">
                                     <button
                                         onClick={() => handleSaveNodeName(node.local_key)}
@@ -509,6 +621,7 @@ const BranchPage = () => {
                                         onClick={() => {
                                             setEditingKey(null);
                                             setEditingName('');
+                                            setEditingGender('');
                                         }}
                                         className="rounded-xl border border-stone-300 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
                                     >
@@ -521,6 +634,11 @@ const BranchPage = () => {
                                 <p className="text-base font-semibold text-stone-900">
                                     {depth > 0 ? '• ' : ''}{node.name}
                                 </p>
+                                {node.local_key !== null && node.gender && (
+                                    <p className="mt-1 text-sm text-stone-500">
+                                        {node.gender === 'male' ? 'Masculino' : 'Femenino'}
+                                    </p>
+                                )}
                                 {node.local_key === null && (
                                     <p className="mt-1 text-sm text-stone-500">Raíz de la rama</p>
                                 )}
@@ -751,8 +869,8 @@ const BranchPage = () => {
                         <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
                             <p className="font-medium text-amber-900 mb-2">Advertencias que debes corregir</p>
                             <ul className="list-disc ml-5 text-sm text-amber-800">
-                                {duplicateWarnings.map((warning) => (
-                                    <li key={warning}>{warning}</li>
+                                {validationIssues.map((issue) => (
+                                    <li key={issue}>{issue}</li>
                                 ))}
                             </ul>
                         </div>
