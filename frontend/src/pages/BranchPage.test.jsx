@@ -13,6 +13,32 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock('../services/api', () => apiMocks);
 
+vi.mock('../components/FamilyTree', () => ({
+    default: ({ persons, onPersonClick, onAddChildClick, readOnly }) => (
+        <div data-testid="branch-family-tree">
+            {persons.map((person) => (
+                <div key={person.id}>
+                    <button
+                        type="button"
+                        onClick={() => onPersonClick?.(person)}
+                    >
+                        Seleccionar {person.name}
+                    </button>
+                    {!readOnly && onAddChildClick && (
+                        <button
+                            type="button"
+                            onClick={() => onAddChildClick(person)}
+                        >
+                            Agregar hijo a {person.name}
+                        </button>
+                    )}
+                    <span>{person.progenitor_ids.join(',')}</span>
+                </div>
+            ))}
+        </div>
+    ),
+}));
+
 function renderBranchPage(token = 'token-123') {
     return render(
         <StrictMode>
@@ -136,24 +162,36 @@ describe('BranchPage phase 5', () => {
                 },
             },
         });
+        apiMocks.saveBranchDraft.mockImplementation(async (_token, payload) => ({
+            data: {
+                token: 'token-preview',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
+                draft: payload,
+            },
+        }));
 
         renderBranchPage('token-preview');
 
         await screen.findByText('Estamos completando la familia de Carlos Pérez');
         fireEvent.click(screen.getByRole('button', { name: 'Vista previa editable' }));
 
-        expect(await screen.findByText((content) => content.includes('Luis Pérez'))).toBeInTheDocument();
+        expect(await screen.findByTestId('branch-family-tree')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Seleccionar Luis Pérez' })).toBeInTheDocument();
 
-        fireEvent.click(screen.getAllByRole('button', { name: 'Editar información' })[0]);
+        fireEvent.click(screen.getByRole('button', { name: 'Seleccionar Ana Pérez' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Editar información' }));
         fireEvent.change(screen.getByLabelText('Editar nombre de Ana Pérez'), {
             target: { value: 'Ana Gómez' },
         });
         fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-        expect(await screen.findByText((content) => content.includes('Ana Gómez'))).toBeInTheDocument();
+        expect((await screen.findAllByText((content) => content.includes('Ana Gómez'))).length).toBeGreaterThan(0);
         expect(screen.getByText('Tienes cambios sin guardar.')).toBeInTheDocument();
 
-        fireEvent.click(screen.getAllByRole('button', { name: 'Eliminar' })[0]);
+        fireEvent.click(screen.getByRole('button', { name: 'Seleccionar Ana Gómez' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
 
         await waitFor(() => {
             expect(screen.queryByText('Ana Gómez')).not.toBeInTheDocument();

@@ -1,7 +1,9 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
+import FamilyTree from '../components/FamilyTree';
 import { getPublicBranch, publishBranch, saveBranchDraft } from '../services/api';
+import { buildDraftFamilyTreePreview, buildDraftGraph } from './branchDraftPreview';
 
 const branchRequestCache = new Map();
 const AUTOSAVE_DELAY_MS = 1000;
@@ -22,60 +24,6 @@ function createLocalKey() {
 
 function normalizeName(name) {
     return name.trim().replace(/\s+/g, ' ');
-}
-
-function buildDraftGraph(draft) {
-    const personsByKey = Object.fromEntries(draft.persons.map((person) => [person.local_key, person]));
-    const childrenByParent = new Map();
-    const parentsByChild = new Map();
-
-    draft.relationships.forEach((relationship) => {
-        const parentKey = relationship.parent_key ?? null;
-        const nextChildren = childrenByParent.get(parentKey) || [];
-        if (personsByKey[relationship.child_key] && !nextChildren.includes(relationship.child_key)) {
-            nextChildren.push(relationship.child_key);
-            childrenByParent.set(parentKey, nextChildren);
-        }
-
-        const nextParents = parentsByChild.get(relationship.child_key) || [];
-        nextParents.push(parentKey);
-        parentsByChild.set(relationship.child_key, nextParents);
-    });
-
-    return { personsByKey, childrenByParent, parentsByChild };
-}
-
-function buildPreviewTree(rootName, draft) {
-    const { personsByKey, childrenByParent } = buildDraftGraph(draft);
-    const visited = new Set();
-
-    function buildNode(localKey = null) {
-        if (localKey === null) {
-            return {
-                local_key: null,
-                name: rootName,
-                children: (childrenByParent.get(null) || []).map((childKey) => buildNode(childKey)).filter(Boolean),
-            };
-        }
-
-        if (visited.has(localKey)) {
-            return null;
-        }
-        visited.add(localKey);
-
-        const person = personsByKey[localKey];
-        if (!person) {
-            return null;
-        }
-        return {
-            local_key: localKey,
-            name: person.name,
-            gender: person.gender,
-            children: (childrenByParent.get(localKey) || []).map((childKey) => buildNode(childKey)).filter(Boolean),
-        };
-    }
-
-    return buildNode(null);
 }
 
 function hasPath(childrenByParent, fromKey, toKey) {
@@ -230,6 +178,7 @@ const BranchPage = () => {
     const [step, setStep] = useState('interview');
     const [interviewState, setInterviewState] = useState(getInitialInterviewState({ persons: [] }));
     const [selectedParent, setSelectedParent] = useState('__ROOT__');
+    const [selectedPreviewKey, setSelectedPreviewKey] = useState(null);
     const [newChildName, setNewChildName] = useState('');
     const [newChildGender, setNewChildGender] = useState('');
     const [editingKey, setEditingKey] = useState(null);
@@ -285,8 +234,8 @@ const BranchPage = () => {
     }, [interviewState.currentParentKey]);
 
     const isReadOnly = branch?.status === 'published' || branch?.status === 'locked';
-    const previewTree = useMemo(
-        () => branch ? buildPreviewTree(branch.root_person.name, draft) : null,
+    const previewGraph = useMemo(
+        () => branch ? buildDraftFamilyTreePreview(branch.root_person, draft) : null,
         [branch, draft]
     );
     const validationIssues = useMemo(
@@ -311,6 +260,10 @@ const BranchPage = () => {
         ? branch?.root_person?.name
         : personsByKey[selectedParent]?.name;
 
+    const selectedPreviewPerson = selectedPreviewKey === null
+        ? branch?.root_person
+        : personsByKey[selectedPreviewKey];
+
     const currentChildren = selectedParent === '__ROOT__'
         ? (childrenByParent.get(null) || []).map((childKey) => personsByKey[childKey]).filter(Boolean)
         : (childrenByParent.get(selectedParent) || []).map((childKey) => personsByKey[childKey]).filter(Boolean);
@@ -329,7 +282,7 @@ const BranchPage = () => {
         setError('');
     };
 
-    const saveDraftToServer = useEffectEvent(async () => {
+    const saveDraftToServer = useCallback(async () => {
         if (!branch || branch.status !== 'draft' || publishing || savingVersionRef.current !== null) {
             return false;
         }
@@ -374,7 +327,7 @@ const BranchPage = () => {
             savingVersionRef.current = null;
             setSaving(false);
         }
-    });
+    }, [branch, publishing, token]);
 
     useEffect(() => {
         if (
@@ -566,6 +519,7 @@ const BranchPage = () => {
         }
 
         updateDraft((currentDraft) => removeDraftSubtree(currentDraft, localKey));
+        setSelectedPreviewKey(null);
         setInterviewState((currentState) => ({
             currentParentKey: currentState.currentParentKey === localKey ? null : currentState.currentParentKey,
             pendingParentKeys: currentState.pendingParentKeys.filter((key) => key !== localKey),
@@ -581,102 +535,6 @@ const BranchPage = () => {
         }));
         setSelectedParent(parentKey ?? '__ROOT__');
     };
-
-    const renderPreviewNode = (node, depth = 0) => (
-        <div key={`${node.local_key ?? 'root'}-${depth}`} className={depth > 0 ? 'ml-4 mt-3' : ''}>
-            <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3">
-                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                    <div className="min-w-0 flex-1">
-                        {editingKey === node.local_key && node.local_key !== null ? (
-                            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_auto]">
-                                <input
-                                    value={editingName}
-                                    onChange={(event) => setEditingName(event.target.value)}
-                                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
-                                    aria-label={`Editar nombre de ${node.name}`}
-                                />
-                                <select
-                                    value={editingGender}
-                                    onChange={(event) => setEditingGender(event.target.value)}
-                                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
-                                    aria-label={`Editar género de ${node.name}`}
-                                >
-                                    <option value="">Género</option>
-                                    <option value="male">Masculino</option>
-                                    <option value="female">Femenino</option>
-                                </select>
-                                <div className="flex gap-2">
-                                    <button
-                                        onClick={() => handleSaveNodeName(node.local_key)}
-                                        className="rounded-xl bg-stone-900 px-4 py-2 text-sm text-white transition hover:bg-stone-700"
-                                    >
-                                        Guardar
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            setEditingKey(null);
-                                            setEditingName('');
-                                            setEditingGender('');
-                                        }}
-                                        className="rounded-xl border border-stone-300 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
-                                    >
-                                        Cancelar
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div>
-                                <p className="text-base font-semibold text-stone-900">
-                                    {depth > 0 ? '• ' : ''}{node.name}
-                                </p>
-                                {node.local_key !== null && node.gender && (
-                                    <p className="mt-1 text-sm text-stone-500">
-                                        {node.gender === 'male' ? 'Masculino' : 'Femenino'}
-                                    </p>
-                                )}
-                                {node.local_key === null && (
-                                    <p className="mt-1 text-sm text-stone-500">Raíz de la rama</p>
-                                )}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                        {!isReadOnly && (
-                            <button
-                                onClick={() => handleAddChildFromPreview(node.local_key)}
-                                className="rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
-                            >
-                                Agregar hijo
-                            </button>
-                        )}
-                        {!isReadOnly && node.local_key !== null && editingKey !== node.local_key && (
-                            <button
-                                onClick={() => handleStartEditing(node)}
-                                className="rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
-                            >
-                                Editar información
-                            </button>
-                        )}
-                        {!isReadOnly && node.local_key !== null && (
-                            <button
-                                onClick={() => handleDeleteNode(node.local_key)}
-                                className="rounded-xl border border-red-200 px-3 py-2 text-sm text-red-700 transition hover:bg-red-50"
-                            >
-                                Eliminar
-                            </button>
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {node.children?.length > 0 && (
-                <div className="mt-3 space-y-2">
-                    {node.children.map((child) => renderPreviewNode(child, depth + 1))}
-                </div>
-            )}
-        </div>
-    );
 
     if (loading) {
         return (
@@ -846,16 +704,98 @@ const BranchPage = () => {
                         </div>
                     )}
 
-                    {step === 'preview' && previewTree && (
+                    {step === 'preview' && previewGraph && (
                         <div className="rounded-2xl border border-stone-200 p-5 bg-white mb-6">
                             <div className="flex flex-col gap-2 mb-5">
                                 <p className="font-medium text-stone-900">Vista previa editable</p>
                                 <p className="text-sm text-stone-600">
-                                    Revisa la jerarquía, corrige nombres, agrega hijos o elimina subárboles completos.
+                                    Revisa el árbol visual, selecciona una persona y corrige la información desde el panel.
                                 </p>
                             </div>
-                            <div className="space-y-2">
-                                {renderPreviewNode(previewTree)}
+                            <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+                                <FamilyTree
+                                    persons={previewGraph.persons}
+                                    founderIds={previewGraph.founderIds}
+                                    readOnly={isReadOnly}
+                                    onPersonClick={(person) => setSelectedPreviewKey(person.local_key ?? null)}
+                                    onAddChildClick={(person) => handleAddChildFromPreview(person.local_key ?? null)}
+                                />
+                                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                                    <p className="text-sm text-stone-500 mb-1">Persona seleccionada</p>
+                                    <p className="text-lg font-semibold text-stone-900">
+                                        {selectedPreviewPerson?.name || 'Selecciona una persona'}
+                                    </p>
+                                    {selectedPreviewPerson && (
+                                        <p className="mt-1 text-sm text-stone-500">
+                                            {selectedPreviewKey === null
+                                                ? 'Raíz de la rama'
+                                                : selectedPreviewPerson.gender === 'male' ? 'Masculino' : 'Femenino'}
+                                        </p>
+                                    )}
+
+                                    {selectedPreviewPerson && editingKey === selectedPreviewKey && selectedPreviewKey !== null ? (
+                                        <div className="mt-4 space-y-3">
+                                            <input
+                                                value={editingName}
+                                                onChange={(event) => setEditingName(event.target.value)}
+                                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
+                                                aria-label={`Editar nombre de ${selectedPreviewPerson.name}`}
+                                            />
+                                            <select
+                                                value={editingGender}
+                                                onChange={(event) => setEditingGender(event.target.value)}
+                                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
+                                                aria-label={`Editar género de ${selectedPreviewPerson.name}`}
+                                            >
+                                                <option value="">Género</option>
+                                                <option value="male">Masculino</option>
+                                                <option value="female">Femenino</option>
+                                            </select>
+                                            <div className="flex flex-wrap gap-2">
+                                                <button
+                                                    onClick={() => handleSaveNodeName(selectedPreviewKey)}
+                                                    className="rounded-xl bg-stone-900 px-4 py-2 text-sm text-white transition hover:bg-stone-700"
+                                                >
+                                                    Guardar
+                                                </button>
+                                                <button
+                                                    onClick={() => {
+                                                        setEditingKey(null);
+                                                        setEditingName('');
+                                                        setEditingGender('');
+                                                    }}
+                                                    className="rounded-xl border border-stone-300 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
+                                                >
+                                                    Cancelar
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="mt-4 flex flex-col gap-2">
+                                            <button
+                                                onClick={() => handleAddChildFromPreview(selectedPreviewKey)}
+                                                disabled={isReadOnly || !selectedPreviewPerson}
+                                                className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
+                                            >
+                                                Agregar hijo
+                                            </button>
+                                            <button
+                                                onClick={() => handleStartEditing(selectedPreviewPerson)}
+                                                disabled={isReadOnly || selectedPreviewKey === null || !selectedPreviewPerson}
+                                                className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
+                                            >
+                                                Editar información
+                                            </button>
+                                            <button
+                                                onClick={() => handleDeleteNode(selectedPreviewKey)}
+                                                disabled={isReadOnly || selectedPreviewKey === null || !selectedPreviewPerson}
+                                                className="rounded-xl border border-red-200 bg-white px-3 py-2 text-sm text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                                            >
+                                                Eliminar
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     )}
