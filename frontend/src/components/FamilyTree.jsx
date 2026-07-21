@@ -215,7 +215,17 @@ const edgeTypes = {
     genealogy: GenealogyEdge,
 };
 
-const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddChildClick, readOnly = false }, ref) => {
+const FamilyTree = forwardRef(({
+    persons,
+    founderIds = [],
+    onPersonClick,
+    onAddChildClick,
+    readOnly = false,
+    showNodeActions = true,
+    showControls = true,
+    showMiniMap = true,
+    className = 'h-[calc(100vh-200px)]',
+}, ref) => {
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
 
@@ -224,9 +234,9 @@ const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddC
             persons: treePersons,
             founderIds,
             onPersonClick: readOnly ? () => {} : onPersonClick,
-            onAddChildClick: readOnly ? null : onAddChildClick,
+            onAddChildClick: readOnly || !showNodeActions ? null : onAddChildClick,
         })
-    ), [founderIds, onPersonClick, onAddChildClick, readOnly]);
+    ), [founderIds, onPersonClick, onAddChildClick, readOnly, showNodeActions]);
 
     const { nodes: layoutNodes, edges: layoutEdges } = useMemo(
         () => calculateTreeLayout(persons),
@@ -291,7 +301,7 @@ const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddC
     }), [nodes, reactFlowInstance]);
 
     return (
-        <div ref={wrapperRef} className="w-full h-[calc(100vh-200px)] bg-gray-50 rounded-lg border-2 border-gray-200">
+        <div ref={wrapperRef} className={`w-full bg-gray-50 rounded-lg border-2 border-gray-200 ${className}`}>
             <ReactFlow
                 nodes={nodes}
                 edges={edges}
@@ -316,19 +326,23 @@ const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddC
                 attributionPosition="bottom-left"
             >
                 <Background color="#e5e7eb" gap={16} />
-                <Controls
-                    showInteractive={false}
-                    className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
-                />
-                <MiniMap
-                    nodeColor={(node) => (
-                        node.type === 'union'
-                            ? '#64748b'
-                            : getGenderStyles(node.data.gender).minimap
-                    )}
-                    maskColor="rgba(0, 0, 0, 0.1)"
-                    className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
-                />
+                {showControls && (
+                    <Controls
+                        showInteractive={false}
+                        className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
+                    />
+                )}
+                {showMiniMap && (
+                    <MiniMap
+                        nodeColor={(node) => (
+                            node.type === 'union'
+                                ? '#64748b'
+                                : getGenderStyles(node.data.gender).minimap
+                        )}
+                        maskColor="rgba(0, 0, 0, 0.1)"
+                        className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
+                    />
+                )}
             </ReactFlow>
         </div>
     );

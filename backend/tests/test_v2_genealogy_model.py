@@ -139,6 +139,45 @@ class V2GenealogyModelTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("géneros distintos", response.json()["detail"])
 
+    def test_rejects_two_calculable_progenitors_from_different_generations(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", gender="male", progenitor_ids=[founder_1["id"], founder_2["id"]])
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons",
+            json={
+                "name": "Sofia",
+                "gender": "female",
+                "progenitor_ids": [founder_1["id"], child["id"]],
+            },
+        )
+
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("misma generación", response.json()["detail"])
+
+    def test_allows_external_progenitor_without_calculable_generation(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", gender="male", progenitor_ids=[founder_1["id"], founder_2["id"]])
+        external_parent = self.create_person(tree["id"], "Sofia", gender="female", progenitor_ids=[])
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons/{child['id']}/children",
+            json={
+                "child": {"name": "Nora", "gender": "female"},
+                "second_parent_mode": "existing",
+                "second_parent_existing_id": external_parent["id"],
+            },
+        )
+
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["child"]["progenitor_ids"], [child["id"], external_parent["id"]])
+
     def test_rejects_cycle_when_replacing_progenitors(self):
         tree = self.create_tree()
         founder_1 = self.create_person(tree["id"], "Ana", gender="female")

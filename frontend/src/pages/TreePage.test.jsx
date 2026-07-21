@@ -233,6 +233,28 @@ describe('TreePage V2 visualization', () => {
         });
     });
 
+    it('blocks two progenitors from different calculable generations', async () => {
+        mockTreeData();
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        fireEvent.click(screen.getByRole('button', { name: '+ Agregar Persona' }));
+        fireEvent.change(screen.getByPlaceholderText('Ej: Juan Pérez'), {
+            target: { value: 'Persona Inválida' },
+        });
+        fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
+            target: { value: 'female' },
+        });
+        const progenitorSelects = screen.getAllByRole('combobox').slice(-2);
+        fireEvent.change(progenitorSelects[0], { target: { value: '1' } });
+        fireEvent.change(progenitorSelects[1], { target: { value: '3' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+
+        expect(screen.getByText('Los dos progenitores deben pertenecer a la misma generación del árbol')).toBeInTheDocument();
+        expect(apiMocks.createPerson).not.toHaveBeenCalled();
+    });
+
     it('adds a child from an existing person through the transactional endpoint', async () => {
         mockTreeData();
         apiMocks.createChildForPerson.mockResolvedValue({

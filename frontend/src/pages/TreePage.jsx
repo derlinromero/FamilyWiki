@@ -150,6 +150,22 @@ const TreePage = () => {
         return visited;
     }, [childrenByParent, founderIds]);
 
+    const generationByPersonId = useMemo(() => {
+        const generations = {};
+        const queue = founderIds.map((founderId) => ({ personId: founderId, generation: 0 }));
+
+        while (queue.length > 0) {
+            const { personId, generation } = queue.shift();
+            if (generations[personId] !== undefined && generations[personId] <= generation) continue;
+            generations[personId] = generation;
+            (childrenByParent[personId] || []).forEach((childId) => {
+                queue.push({ personId: childId, generation: generation + 1 });
+            });
+        }
+
+        return generations;
+    }, [childrenByParent, founderIds]);
+
     const externalProgenitors = useMemo(() => {
         if (!hasFounder) return [];
         return persons.filter((person) => (
@@ -232,6 +248,13 @@ const TreePage = () => {
             const [firstParent, secondParent] = progenitorIds.map((id) => personsById[id]);
             if (firstParent?.gender && secondParent?.gender && firstParent.gender === secondParent.gender) {
                 newErrors.progenitors = 'Los dos progenitores deben tener géneros distintos';
+            }
+
+            const calculableGenerations = progenitorIds
+                .map((id) => generationByPersonId[id])
+                .filter((generation) => generation !== undefined);
+            if (calculableGenerations.length === 2 && calculableGenerations[0] !== calculableGenerations[1]) {
+                newErrors.progenitors = 'Los dos progenitores deben pertenecer a la misma generación del árbol';
             }
         }
 

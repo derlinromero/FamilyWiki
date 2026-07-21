@@ -60,6 +60,45 @@ def get_descendant_ids_for_founders(founder_ids: list[int], children_by_parent: 
     return descendants
 
 
+def get_generation_by_person_id(
+    founder_ids: list[int],
+    children_by_parent: dict[int, list[int]],
+) -> dict[int, int]:
+    generation_by_person_id: dict[int, int] = {}
+    queue = deque((founder_id, 0) for founder_id in founder_ids)
+
+    while queue:
+        person_id, generation = queue.popleft()
+        current_generation = generation_by_person_id.get(person_id)
+        if current_generation is not None and current_generation <= generation:
+            continue
+
+        generation_by_person_id[person_id] = generation
+        for child_id in children_by_parent.get(person_id, []):
+            queue.append((child_id, generation + 1))
+
+    return generation_by_person_id
+
+
+def validate_same_generation_progenitors(
+    progenitor_ids: list[int],
+    generation_by_person_id: dict[int, int],
+) -> None:
+    if len(progenitor_ids) != 2:
+        return
+
+    generations = [
+        generation_by_person_id[progenitor_id]
+        for progenitor_id in progenitor_ids
+        if progenitor_id in generation_by_person_id
+    ]
+    if len(generations) == 2 and generations[0] != generations[1]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Dos progenitores deben pertenecer a la misma generación del árbol",
+        )
+
+
 def get_tree_person_or_404(tree_id: int, person_id: int, db: Session) -> Person:
     person = db.query(Person).filter(
         Person.id == person_id,
@@ -182,6 +221,9 @@ def validate_progenitor_replacement(
                 detail="La operación genera un ciclo inválido en el árbol",
             )
 
+    generation_by_person_id = get_generation_by_person_id(get_founder_ids(tree), children_by_parent)
+    validate_same_generation_progenitors(progenitor_ids, generation_by_person_id)
+
 
 def replace_progenitor_relationships(
     tree: Tree,
@@ -214,6 +256,7 @@ def validate_tree_genealogy(tree: Tree, db: Session) -> None:
     }
     parents_by_child, children_by_parent = build_genealogy_maps(tree.id, db)
     descendant_ids = get_descendant_ids_for_founders(founder_ids, children_by_parent)
+    generation_by_person_id = get_generation_by_person_id(founder_ids, children_by_parent)
 
     for person_id in person_ids:
         parent_ids = parents_by_child.get(person_id, [])
@@ -232,6 +275,7 @@ def validate_tree_genealogy(tree: Tree, db: Session) -> None:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Toda persona descendiente del núcleo fundador debe tener al menos un progenitor",
             )
+        validate_same_generation_progenitors(parent_ids, generation_by_person_id)
 
     for person_id in person_ids:
         if person_id in collect_descendant_ids(person_id, children_by_parent):
