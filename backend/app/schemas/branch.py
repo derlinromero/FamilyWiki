@@ -22,6 +22,7 @@ class BranchLinkResponse(BaseModel):
 class BranchPublicRootPerson(BaseModel):
     id: int
     name: str
+    gender: Gender
 
 
 class BranchDraftPersonInput(BaseModel):

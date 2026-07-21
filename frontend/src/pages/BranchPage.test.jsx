@@ -44,7 +44,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-welcome',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: { persons: [], relationships: [] },
             },
         });
@@ -75,7 +75,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-save',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: { persons: [], relationships: [] },
             },
         });
@@ -84,7 +84,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-save',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: {
                     persons: [{ local_key: 'generated-key', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'generated-key' }],
@@ -123,7 +123,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-preview',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: {
                     persons: [
                         { local_key: 'child-1', name: 'Ana Pérez', gender: 'female' },
@@ -144,7 +144,7 @@ describe('BranchPage phase 5', () => {
 
         expect(await screen.findByText((content) => content.includes('Luis Pérez'))).toBeInTheDocument();
 
-        fireEvent.click(screen.getAllByRole('button', { name: 'Editar nombre' })[0]);
+        fireEvent.click(screen.getAllByRole('button', { name: 'Editar información' })[0]);
         fireEvent.change(screen.getByLabelText('Editar nombre de Ana Pérez'), {
             target: { value: 'Ana Gómez' },
         });
@@ -162,13 +162,13 @@ describe('BranchPage phase 5', () => {
         expect(globalThis.confirm).toHaveBeenCalled();
     });
 
-    it('blocks duplicate names under the same parent before saving', async () => {
+    it('warns about duplicate names under the same parent without blocking save', async () => {
         apiMocks.getPublicBranch.mockResolvedValue({
             data: {
                 token: 'token-duplicate',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: { persons: [], relationships: [] },
             },
         });
@@ -190,9 +190,40 @@ describe('BranchPage phase 5', () => {
         selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
-        expect(await screen.findByText('No se permiten nombres duplicados bajo el mismo padre.')).toBeInTheDocument();
-        expect(apiMocks.saveBranchDraft).not.toHaveBeenCalled();
+        expect(await screen.findByText('Hay más de una persona llamada Ana Pérez bajo Carlos Pérez.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled();
         randomUuidSpy.mockRestore();
+    });
+
+    it('blocks saving a draft that has more than two progenitors for one person', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-too-many-parents',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
+                draft: {
+                    persons: [
+                        { local_key: 'parent-2', name: 'Ana Pérez', gender: 'female' },
+                        { local_key: 'parent-3', name: 'Luis Pérez', gender: 'male' },
+                        { local_key: 'child-1', name: 'Sofía Pérez', gender: 'female' },
+                    ],
+                    relationships: [
+                        { parent_key: null, child_key: 'parent-2' },
+                        { parent_key: null, child_key: 'parent-3' },
+                        { parent_key: null, child_key: 'child-1' },
+                        { parent_key: 'parent-2', child_key: 'child-1' },
+                        { parent_key: 'parent-3', child_key: 'child-1' },
+                    ],
+                },
+            },
+        });
+
+        renderBranchPage('token-too-many-parents');
+
+        expect(await screen.findByText('Sofía Pérez no puede tener más de dos progenitores.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+        expect(apiMocks.saveBranchDraft).not.toHaveBeenCalled();
     });
 
     it('shows read only state for published branches', async () => {
@@ -201,7 +232,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-readonly',
                 status: 'published',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: { persons: [], relationships: [] },
             },
         });
@@ -220,7 +251,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-publish',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: {
                     persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
@@ -232,7 +263,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-publish',
                 status: 'published',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: {
                     persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
@@ -261,7 +292,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-publish-state',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: { persons: [], relationships: [] },
             },
         });
@@ -288,7 +319,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-autosave',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: { persons: [], relationships: [] },
             },
         });
@@ -297,7 +328,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-autosave',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: {
                     persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
@@ -341,7 +372,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-readonly-autosave',
                 status: 'published',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: {
                     persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
@@ -367,7 +398,7 @@ describe('BranchPage phase 5', () => {
                 token: 'token-autosave-error',
                 status: 'draft',
                 tree_name: 'Árbol QA',
-                root_person: { id: 2, name: 'Carlos Pérez' },
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                 draft: { persons: [], relationships: [] },
             },
         });
@@ -378,7 +409,7 @@ describe('BranchPage phase 5', () => {
                     token: 'token-autosave-error',
                     status: 'draft',
                     tree_name: 'Árbol QA',
-                    root_person: { id: 2, name: 'Carlos Pérez' },
+                    root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
                     draft: {
                         persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                         relationships: [{ parent_key: null, child_key: 'child-1' }],

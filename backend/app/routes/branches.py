@@ -181,7 +181,7 @@ def _build_preview(root_name: str, payload: BranchDraftPayload) -> BranchPreview
     return BranchPreviewResponse(root=build_node(None), warnings=warnings)
 
 
-def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
+def _validate_branch_draft_payload(payload: BranchDraftPayload, root_person: Person | None = None) -> None:
     person_by_key: dict[str, BranchDraftPersonInput] = {}
     normalized_name_by_key: dict[str, str] = {}
     seen_relationships: set[tuple[str | None, str]] = set()
@@ -243,23 +243,20 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
             )
         parents_by_child[child_key].append(parent_key)
 
-        draft_parent_keys = [key for key in parents_by_child[child_key] if key is not None]
-        if len(draft_parent_keys) == 2:
-            parent_a = person_by_key[draft_parent_keys[0]]
-            parent_b = person_by_key[draft_parent_keys[1]]
-            if parent_a.gender and parent_b.gender and parent_a.gender == parent_b.gender:
+        parent_refs = parents_by_child[child_key]
+        if len(parent_refs) == 2:
+            parent_genders = [
+                root_person.gender if parent_ref is None and root_person else person_by_key[parent_ref].gender
+                for parent_ref in parent_refs
+                if parent_ref is None or parent_ref in person_by_key
+            ]
+            if len(parent_genders) == 2 and parent_genders[0] == parent_genders[1]:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Dos progenitores del borrador deben tener géneros distintos",
                 )
 
-        siblings = children_by_parent[parent_key]
-        if any(normalized_name_by_key[sibling_key] == normalized_name_by_key[child_key] for sibling_key in siblings):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="No se permiten nombres duplicados bajo el mismo padre",
-            )
-        siblings.append(child_key)
+        children_by_parent[parent_key].append(child_key)
 
     for person_key in person_by_key:
         if person_key not in parents_by_child:
@@ -296,7 +293,6 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload) -> None:
 
 def _validate_branch_publishable(branch_link: BranchLink, payload: BranchDraftPayload, db: Session) -> None:
     _validate_branch_is_writable(branch_link)
-    _validate_branch_draft_payload(payload)
 
     if not payload.persons:
         raise HTTPException(
@@ -310,6 +306,7 @@ def _validate_branch_publishable(branch_link: BranchLink, payload: BranchDraftPa
             status_code=status.HTTP_409_CONFLICT,
             detail="La persona raíz de esta rama ya no existe",
         )
+    _validate_branch_draft_payload(payload, root_person)
 
     existing_children = (
         db.query(Relationship)
@@ -475,7 +472,7 @@ def get_branch_by_token(
         token=branch_link.token,
         status=branch_link.status,
         tree_name=tree.name,
-        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name),
+        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name, gender=root_person.gender),
         draft=_serialize_branch_draft(branch_link),
     )
 
@@ -488,8 +485,6 @@ def save_branch_draft(
 ):
     branch_link = _get_branch_link_by_token_or_404(token, db)
     _validate_branch_is_writable(branch_link)
-    _validate_branch_draft_payload(payload)
-
     root_person = db.query(Person).filter(Person.id == branch_link.root_person_id).first()
     tree = db.query(Tree).filter(Tree.id == branch_link.tree_id).first()
     if not root_person or not tree:
@@ -497,6 +492,7 @@ def save_branch_draft(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="La rama asociada a este link ya no está disponible",
         )
+    _validate_branch_draft_payload(payload, root_person)
 
     existing_draft_person_ids = [draft_person.id for draft_person in branch_link.draft_persons]
     db.query(BranchDraftRelationship).filter(
@@ -544,7 +540,7 @@ def save_branch_draft(
         token=refreshed_branch.token,
         status=refreshed_branch.status,
         tree_name=tree.name,
-        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name),
+        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name, gender=root_person.gender),
         draft=_serialize_branch_draft(refreshed_branch),
     )
 
@@ -563,7 +559,7 @@ def get_branch_preview(
         )
 
     payload = _serialize_branch_draft(branch_link)
-    _validate_branch_draft_payload(payload)
+    _validate_branch_draft_payload(payload, root_person)
     return _build_preview(root_person.name, payload)
 
 
@@ -639,6 +635,6 @@ def publish_branch(
         token=refreshed_branch.token,
         status=refreshed_branch.status,
         tree_name=tree.name,
-        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name),
+        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name, gender=root_person.gender),
         draft=_serialize_branch_draft(refreshed_branch),
     )
