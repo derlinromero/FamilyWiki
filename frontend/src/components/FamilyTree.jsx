@@ -215,7 +215,15 @@ const edgeTypes = {
     genealogy: GenealogyEdge,
 };
 
-const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddChildClick, readOnly = false }, ref) => {
+const FamilyTree = forwardRef(({
+    persons,
+    founderIds = [],
+    onPersonClick,
+    onAddChildClick,
+    readOnly = false,
+    showNodeActions = true,
+    className = 'h-[calc(100vh-200px)]',
+}, ref) => {
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
 
@@ -224,9 +232,9 @@ const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddC
             persons: treePersons,
             founderIds,
             onPersonClick: readOnly ? () => {} : onPersonClick,
-            onAddChildClick: readOnly ? null : onAddChildClick,
+            onAddChildClick: readOnly || !showNodeActions ? null : onAddChildClick,
         })
-    ), [founderIds, onPersonClick, onAddChildClick, readOnly]);
+    ), [founderIds, onPersonClick, onAddChildClick, readOnly, showNodeActions]);
 
     const { nodes: layoutNodes, edges: layoutEdges } = useMemo(
         () => calculateTreeLayout(persons),
@@ -291,7 +299,7 @@ const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddC
     }), [nodes, reactFlowInstance]);
 
     return (
-        <div ref={wrapperRef} className="w-full h-[calc(100vh-200px)] bg-gray-50 rounded-lg border-2 border-gray-200">
+        <div ref={wrapperRef} className={`w-full bg-gray-50 rounded-lg border-2 border-gray-200 ${className}`}>
             <ReactFlow
                 nodes={nodes}
                 edges={edges}

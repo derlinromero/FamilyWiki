@@ -14,7 +14,7 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../services/api', () => apiMocks);
 
 vi.mock('../components/FamilyTree', () => ({
-    default: ({ persons, onPersonClick, onAddChildClick, readOnly }) => (
+    default: ({ persons, onPersonClick, onAddChildClick, readOnly, showNodeActions = true }) => (
         <div data-testid="branch-family-tree">
             {persons.map((person) => (
                 <div key={person.id}>
@@ -24,7 +24,7 @@ vi.mock('../components/FamilyTree', () => ({
                     >
                         Seleccionar {person.name}
                     </button>
-                    {!readOnly && onAddChildClick && (
+                    {!readOnly && showNodeActions && onAddChildClick && (
                         <button
                             type="button"
                             onClick={() => onAddChildClick(person)}

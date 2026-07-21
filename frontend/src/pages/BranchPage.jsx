@@ -567,8 +567,8 @@ const BranchPage = () => {
 
     return (
         <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#fef3c7,_#fafaf9_55%)] text-stone-900">
-            <main className="max-w-4xl mx-auto px-4 py-16">
-                <section className="rounded-[28px] bg-white/90 backdrop-blur shadow-xl border border-amber-100 p-8 md:p-10">
+            <main className="max-w-6xl mx-auto px-3 py-6 sm:px-4 sm:py-10 lg:py-16">
+                <section className="rounded-2xl bg-white/90 backdrop-blur shadow-xl border border-amber-100 p-4 sm:p-6 md:p-8 lg:p-10">
                     <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 text-amber-900 px-3 py-1 text-sm font-medium mb-5">
                         Rama asignada
                     </div>
@@ -705,18 +705,20 @@ const BranchPage = () => {
                     )}
 
                     {step === 'preview' && previewGraph && (
-                        <div className="rounded-2xl border border-stone-200 p-5 bg-white mb-6">
+                        <div className="rounded-2xl border border-stone-200 p-4 sm:p-5 bg-white mb-6">
                             <div className="flex flex-col gap-2 mb-5">
                                 <p className="font-medium text-stone-900">Vista previa editable</p>
                                 <p className="text-sm text-stone-600">
                                     Revisa el árbol visual, selecciona una persona y corrige la información desde el panel.
                                 </p>
                             </div>
-                            <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+                            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px]">
                                 <FamilyTree
                                     persons={previewGraph.persons}
                                     founderIds={previewGraph.founderIds}
                                     readOnly={isReadOnly}
+                                    showNodeActions={false}
+                                    className="h-[360px] sm:h-[430px] lg:h-[560px]"
                                     onPersonClick={(person) => setSelectedPreviewKey(person.local_key ?? null)}
                                     onAddChildClick={(person) => handleAddChildFromPreview(person.local_key ?? null)}
                                 />
