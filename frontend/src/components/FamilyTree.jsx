@@ -40,13 +40,6 @@ const getGenderStyles = (gender) => {
                 minimap: '#fbcfe8',
                 icon: '♀',
             };
-        case 'other':
-            return {
-                card: 'bg-purple-50 border-purple-400',
-                header: 'bg-purple-100',
-                minimap: '#d8b4fe',
-                icon: '⚧',
-            };
         default:
             return {
                 card: 'bg-gray-50 border-gray-400',
@@ -131,6 +124,21 @@ const PersonNode = ({ data }) => {
                 {data.progenitorCount === 2 && (
                     <div className="text-xs text-slate-600">2 progenitores</div>
                 )}
+                {data.isDisconnected && (
+                    <div className="text-xs font-medium text-red-700">Sin conectar</div>
+                )}
+                {data.onAddChild && (
+                    <button
+                        type="button"
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            data.onAddChild();
+                        }}
+                        className="mt-2 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                        Agregar hijo
+                    </button>
+                )}
             </div>
         </div>
     );
@@ -207,7 +215,7 @@ const edgeTypes = {
     genealogy: GenealogyEdge,
 };
 
-const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, readOnly = false }, ref) => {
+const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, onAddChildClick, readOnly = false }, ref) => {
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
 
@@ -216,8 +224,9 @@ const FamilyTree = forwardRef(({ persons, founderIds = [], onPersonClick, readOn
             persons: treePersons,
             founderIds,
             onPersonClick: readOnly ? () => {} : onPersonClick,
+            onAddChildClick: readOnly ? null : onAddChildClick,
         })
-    ), [founderIds, onPersonClick, readOnly]);
+    ), [founderIds, onPersonClick, onAddChildClick, readOnly]);
 
     const { nodes: layoutNodes, edges: layoutEdges } = useMemo(
         () => calculateTreeLayout(persons),

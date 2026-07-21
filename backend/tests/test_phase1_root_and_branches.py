@@ -61,7 +61,7 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def create_person(self, tree_id, name, progenitor_ids=None, parent_id=None, children_ids=None, gender=None):
+    def create_person(self, tree_id, name, progenitor_ids=None, parent_id=None, children_ids=None, gender="male"):
         payload = {
             "name": name,
             "gender": gender,
@@ -135,7 +135,7 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("fundadora no puede tener progenitores", response.json()["detail"])
 
-    def test_reject_non_founder_without_progenitors_after_founder_is_defined(self):
+    def test_allows_auxiliary_person_without_progenitors_after_founder_is_defined(self):
         tree = self.create_tree()
         tree_id = tree["id"]
 
@@ -144,10 +144,9 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(self.set_founders(tree_id, founder.json()["id"]).status_code, 200)
 
         response = self.create_person(tree_id, "Nodo Suelto")
-        self.assertEqual(response.status_code, 400, response.text)
-        self.assertIn("no fundadora debe tener al menos un progenitor", response.json()["detail"])
+        self.assertEqual(response.status_code, 201, response.text)
 
-    def test_reject_update_that_leaves_non_founder_without_progenitors(self):
+    def test_allows_update_that_leaves_person_as_auxiliary_without_progenitors(self):
         tree = self.create_tree()
         tree_id = tree["id"]
 
@@ -156,8 +155,7 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         child = self.create_person(tree_id, "Hijo", progenitor_ids=[founder.json()["id"]])
 
         response = self.update_person(tree_id, child.json()["id"], progenitor_ids=[])
-        self.assertEqual(response.status_code, 400, response.text)
-        self.assertIn("no fundadora debe tener al menos un progenitor", response.json()["detail"])
+        self.assertEqual(response.status_code, 200, response.text)
 
     def test_reject_deleting_founder_person(self):
         tree = self.create_tree()

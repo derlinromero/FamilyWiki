@@ -76,4 +76,87 @@ describe('buildFamilyGraph', () => {
         expect(perlaNode.position.x).toBe(carlosNode.position.x);
         expect(victoriaNode.position.x).toBe(mariaNode.position.x);
     });
+
+    it('spaces mixed founder-pair and single-founder child groups without overlap', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'Carlos Editado', gender: 'male', progenitor_ids: [2] },
+            { id: 4, name: 'Carlos 2', gender: 'male', progenitor_ids: [1, 2] },
+            { id: 5, name: 'Mateo', gender: 'male', progenitor_ids: [3] },
+            { id: 6, name: 'Nora', gender: 'female', progenitor_ids: [3] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+        const carlosNode = graph.nodes.find((node) => node.id === '3');
+        const carlos2Node = graph.nodes.find((node) => node.id === '4');
+        const horizontalDistance = Math.abs(carlosNode.position.x - carlos2Node.position.x);
+
+        expect(horizontalDistance).toBeGreaterThanOrEqual(264);
+    });
+
+    it('hides an external progenitor and connects the child to the visible parent', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'Carlos', gender: 'male', progenitor_ids: [1, 2] },
+            { id: 4, name: 'Sofia', gender: 'female', progenitor_ids: [] },
+            { id: 5, name: 'Nora', gender: 'female', progenitor_ids: [3, 4] },
+            { id: 6, name: 'Jimena', gender: 'female', progenitor_ids: [1, 2] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+        const personNodeIds = graph.nodes.filter((node) => node.type === 'person').map((node) => node.id);
+
+        expect(personNodeIds).not.toContain('4');
+        expect(personNodeIds).toContain('5');
+        expect(graph.nodes.find((node) => node.id === '5').data.progenitorCount).toBe(1);
+        expect(graph.edges).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ source: '3', target: '5' }),
+            ])
+        );
+        expect(graph.edges).not.toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ target: 'union-3-4' }),
+            ])
+        );
+    });
+
+    it('groups hidden-external children and single-parent children under the visible parent', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'Carlos', gender: 'male', progenitor_ids: [1, 2] },
+            { id: 4, name: 'Sofia', gender: 'female', progenitor_ids: [] },
+            { id: 5, name: 'Nora', gender: 'female', progenitor_ids: [3, 4] },
+            { id: 6, name: 'Laura', gender: 'female', progenitor_ids: [] },
+            { id: 7, name: 'Mateo', gender: 'male', progenitor_ids: [3, 6] },
+            { id: 8, name: 'Diego', gender: 'male', progenitor_ids: [3] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+        const personNodeIds = graph.nodes.filter((node) => node.type === 'person').map((node) => node.id);
+        const childXs = ['5', '7', '8']
+            .map((id) => graph.nodes.find((node) => node.id === id).position.x)
+            .sort((a, b) => a - b);
+
+        expect(personNodeIds).not.toContain('4');
+        expect(personNodeIds).not.toContain('6');
+        expect(childXs[1] - childXs[0]).toBeGreaterThanOrEqual(264);
+        expect(childXs[2] - childXs[1]).toBeGreaterThanOrEqual(264);
+        expect(graph.edges).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ source: '3', target: '5' }),
+                expect.objectContaining({ source: '3', target: '7' }),
+                expect.objectContaining({ source: '3', target: '8' }),
+            ])
+        );
+        expect(graph.edges).not.toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ target: 'union-3-4' }),
+                expect.objectContaining({ target: 'union-3-6' }),
+            ])
+        );
+    });
 });

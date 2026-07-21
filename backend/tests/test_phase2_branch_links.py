@@ -60,7 +60,7 @@ class Phase2BranchLinksTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def create_person(self, tree_id, name, parent_id=None, children_ids=None, gender=None):
+    def create_person(self, tree_id, name, parent_id=None, children_ids=None, gender="male"):
         payload = {
             "name": name,
             "gender": gender,

@@ -59,7 +59,7 @@ class V2GenealogyModelTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def create_person(self, tree_id, name, gender=None, progenitor_ids=None):
+    def create_person(self, tree_id, name, gender="male", progenitor_ids=None):
         payload = {"name": name, "gender": gender}
         if progenitor_ids is not None:
             payload["progenitor_ids"] = progenitor_ids
@@ -154,6 +154,96 @@ class V2GenealogyModelTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("ciclo", response.json()["detail"])
+
+    def test_allows_auxiliary_person_without_progenitors_after_founders(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+
+        auxiliary = self.create_person(tree["id"], "Pedro", gender="male", progenitor_ids=[])
+
+        response = self.client.get(f"/trees/{tree['id']}/persons")
+        self.assertEqual(response.status_code, 200, response.text)
+        people_by_id = {person["id"]: person for person in response.json()}
+        self.assertEqual(people_by_id[auxiliary["id"]]["progenitor_ids"], [])
+
+    def test_create_child_endpoint_rolls_back_inline_second_parent_when_child_is_invalid(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons/{founder_1['id']}/children",
+            json={
+                "child": {"name": "Carlos", "gender": "male"},
+                "second_parent_mode": "create",
+                "second_parent": {"name": "Marta", "gender": "female"},
+            },
+        )
+
+        self.assertEqual(response.status_code, 400, response.text)
+        people_response = self.client.get(f"/trees/{tree['id']}/persons")
+        self.assertEqual(people_response.status_code, 200, people_response.text)
+        self.assertEqual(
+            sorted(person["name"] for person in people_response.json()),
+            ["Ana", "Luis"],
+        )
+
+    def test_create_child_endpoint_supports_existing_second_parent(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", gender="male", progenitor_ids=[founder_1["id"], founder_2["id"]])
+        external_parent = self.create_person(tree["id"], "Sofia", gender="female", progenitor_ids=[])
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons/{child['id']}/children",
+            json={
+                "child": {"name": "Nora", "gender": "female"},
+                "second_parent_mode": "existing",
+                "second_parent_existing_id": external_parent["id"],
+            },
+        )
+
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["child"]["progenitor_ids"], [child["id"], external_parent["id"]])
+        self.assertEqual(response.json()["second_parent"]["id"], external_parent["id"])
+
+    def test_create_child_endpoint_supports_inline_second_parent(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", gender="male", progenitor_ids=[founder_1["id"], founder_2["id"]])
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons/{child['id']}/children",
+            json={
+                "child": {"name": "Nora", "gender": "female"},
+                "second_parent_mode": "create",
+                "second_parent": {"name": "Sofia", "gender": "female"},
+            },
+        )
+
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["second_parent"]["name"], "Sofia")
+        self.assertEqual(
+            response.json()["child"]["progenitor_ids"],
+            [child["id"], response.json()["second_parent"]["id"]],
+        )
+
+    def test_rejects_invalid_gender(self):
+        tree = self.create_tree()
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons",
+            json={"name": "Alex", "gender": "other"},
+        )
+
+        self.assertEqual(response.status_code, 422, response.text)
 
 
 if __name__ == "__main__":

@@ -62,7 +62,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def create_person(self, tree_id, name, parent_id=None, children_ids=None, gender=None):
+    def create_person(self, tree_id, name, parent_id=None, children_ids=None, gender="male"):
         payload = {
             "name": name,
             "gender": gender,
@@ -108,7 +108,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
 
         first_payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana"},
+                {"local_key": "a", "name": "Ana", "gender": "female"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},
@@ -116,7 +116,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         }
         second_payload = {
             "persons": [
-                {"local_key": "b", "name": "Luis"},
+                {"local_key": "b", "name": "Luis", "gender": "male"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "b"},
@@ -152,8 +152,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         _, _, _, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana"},
-                {"local_key": "b", "name": "  ana  "},
+                {"local_key": "a", "name": "Ana", "gender": "female"},
+                {"local_key": "b", "name": "  ana  ", "gender": "female"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},
@@ -187,8 +187,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         tree, _, child, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana"},
-                {"local_key": "b", "name": "Luis"},
+                {"local_key": "a", "name": "Ana", "gender": "female"},
+                {"local_key": "b", "name": "Luis", "gender": "male"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},
@@ -227,7 +227,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         tree, _, child, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana"},
+                {"local_key": "a", "name": "Ana", "gender": "female"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},

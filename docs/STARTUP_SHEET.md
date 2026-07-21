@@ -1,10 +1,10 @@
 # STARTUP SHEET — FamilyWiki
 
-## Prerequisitos
+## Prerrequisitos
 
 - Docker y Docker Compose
-- O bien Python 3.8+ y Node.js 18+ para ejecucion local sin Docker
-- Credenciales validas de PostgreSQL, normalmente una base alojada en Neon
+- O bien Python 3.8+ y Node.js 18+ para ejecución local sin Docker
+- Credenciales válidas de PostgreSQL, normalmente una base alojada en Neon
 
 ## Variables De Entorno
 
@@ -21,9 +21,9 @@ SECRET_KEY=tu_clave_secreta
 VITE_API_URL=http://localhost:8000
 ```
 
-## Arranque Rapido Con Docker
+## Arranque Rápido Con Docker
 
-Desde la raiz del proyecto:
+Desde la raíz del proyecto:
 
 ```bash
 docker compose up --build -d
@@ -35,7 +35,7 @@ Verificaciones:
 - Backend: `http://localhost:8000`
 - Swagger: `http://localhost:8000/docs`
 
-Logs utiles:
+Logs útiles:
 
 ```bash
 docker compose logs -f
@@ -63,27 +63,28 @@ npm install
 npm run dev
 ```
 
-## Flujo Minimo De Prueba
+## Flujo Mínimo De Prueba
 
 1. Abrir `http://localhost:5173`.
-2. Registrar usuario o iniciar sesion.
-3. Crear un arbol.
-4. Agregar la primera persona.
-5. Definir la raiz del arbol.
-6. Agregar un hijo directo de la raiz.
-7. Generar un link de rama.
-8. Abrir `/branch/:token` y probar colaboracion.
+2. Registrar usuario o iniciar sesión.
+3. Crear un árbol.
+4. Agregar uno o dos candidatos a fundadores.
+5. Definir fundador 1 y, opcionalmente, fundador 2.
+6. Agregar un hijo desde una tarjeta del árbol.
+7. Verificar que el árbol muestra la descendencia desde fundadores.
+8. Generar un link de rama.
+9. Abrir `/branch/:token` y probar colaboración.
 
-## Validaciones Rapidas Recomendadas
+## Validaciones Rápidas Recomendadas
 
 - `backend`: `http://localhost:8000/docs` responde `200`
-- `frontend`: la pagina de login o dashboard carga
+- `frontend`: la página de login o dashboard carga
 - `docker compose ps`: backend y frontend aparecen en `Up`
-- El backend no muestra errores de migracion al iniciar
+- El backend no muestra errores de migración al iniciar
 
 ## Notas
 
-- El contenedor backend ejecuta migraciones automaticamente por medio de `startup.py`.
-- En este proyecto la base suele estar alojada en Neon, por lo que errores de SSL o cortes de conexion pueden venir de la sesion remota y no necesariamente del contenedor.
+- El contenedor backend ejecuta migraciones automáticamente por medio de `startup.py`.
+- En este proyecto la base suele estar alojada en Neon, por lo que errores de SSL o cortes de conexión pueden venir de la sesión remota y no necesariamente del contenedor.
 - En desarrollo local conviene permitir tanto `localhost` como `127.0.0.1` para evitar problemas de CORS entre frontend y backend.
 - Para el flujo de ramas colaborativas, el administrador necesita login; el colaborador no.

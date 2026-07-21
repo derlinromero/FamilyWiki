@@ -452,7 +452,7 @@ def unlock_branch_link(
 
 
 _BRANCH_PERSON_V2_FIELD_EXCLUDE = {
-    "draft": {"persons": {"__all__": {"gender", "birth_date", "photo_url"}}}
+    "draft": {"persons": {"__all__": {"birth_date", "photo_url"}}}
 }
 
 

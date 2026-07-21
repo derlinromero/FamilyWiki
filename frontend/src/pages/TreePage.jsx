@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
     createOrRegenerateBranchLink,
+    createChildForPerson,
     createPerson,
     deletePerson,
     exportTreeAsText,
@@ -23,6 +24,13 @@ const emptyPersonForm = {
     progenitor_2_id: '',
 };
 
+const emptyChildForm = {
+    child: {
+        name: '',
+        gender: '',
+    },
+};
+
 const getProgenitorIds = (person) => person?.progenitor_ids || [];
 
 const formatGender = (gender) => {
@@ -31,10 +39,8 @@ const formatGender = (gender) => {
             return 'Masculino';
         case 'female':
             return 'Femenino';
-        case 'other':
-            return 'Otro';
         default:
-            return 'No especificado';
+            return 'Sin género';
     }
 };
 
@@ -62,10 +68,12 @@ const TreePage = () => {
 
     const [showAddModal, setShowAddModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
+    const [showAddChildModal, setShowAddChildModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedPerson, setSelectedPerson] = useState(null);
     const [showShareModal, setShowShareModal] = useState(false);
     const [formData, setFormData] = useState(emptyPersonForm);
+    const [childFormData, setChildFormData] = useState(emptyChildForm);
     const [errors, setErrors] = useState({});
     const [submitting, setSubmitting] = useState(false);
 
@@ -142,13 +150,33 @@ const TreePage = () => {
         return visited;
     }, [childrenByParent, founderIds]);
 
+    const externalProgenitors = useMemo(() => {
+        if (!hasFounder) return [];
+        return persons.filter((person) => (
+            !founderIds.includes(person.id)
+            && !descendantsByFounder.has(person.id)
+            && (childrenByParent[person.id] || []).some((childId) => descendantsByFounder.has(childId))
+        ));
+    }, [childrenByParent, descendantsByFounder, founderIds, hasFounder, persons]);
+
     const disconnectedPersons = useMemo(() => {
         if (!hasFounder) return [];
-        const connectedIds = new Set([...founderIds, ...descendantsByFounder]);
+        const connectedIds = new Set([
+            ...founderIds,
+            ...descendantsByFounder,
+            ...externalProgenitors.map((person) => person.id),
+        ]);
         return persons.filter((person) => !connectedIds.has(person.id));
-    }, [descendantsByFounder, founderIds, hasFounder, persons]);
+    }, [descendantsByFounder, externalProgenitors, founderIds, hasFounder, persons]);
 
     const founderPeople = founderIds.map((founderId) => personsById[founderId]).filter(Boolean);
+    const externalProgenitorIds = useMemo(
+        () => new Set(externalProgenitors.map((person) => person.id)),
+        [externalProgenitors]
+    );
+    const getVisibleProgenitorIds = (person) => (
+        getProgenitorIds(person).filter((progenitorId) => !externalProgenitorIds.has(progenitorId))
+    );
 
     function isDescendant(descendantId, personId, visited = new Set()) {
         if (visited.has(personId)) return false;
@@ -184,6 +212,10 @@ const TreePage = () => {
             newErrors.name = 'El nombre es requerido';
         }
 
+        if (!formData.gender) {
+            newErrors.gender = 'El género es requerido';
+        }
+
         if (progenitorIds.length !== new Set(progenitorIds).size) {
             newErrors.progenitors = 'No puedes elegir la misma persona dos veces';
         }
@@ -207,8 +239,20 @@ const TreePage = () => {
             newErrors.progenitors = 'Una persona fundadora no puede tener progenitores';
         }
 
-        if (hasFounder && !isFounder && progenitorIds.length === 0) {
-            newErrors.progenitors = 'Toda persona no fundadora debe tener al menos un progenitor';
+        setErrors(newErrors);
+        return Object.keys(newErrors).length === 0;
+    };
+
+    const validateChildForm = () => {
+        const newErrors = {};
+        const child = childFormData.child;
+
+        if (!child.name.trim()) {
+            newErrors.childName = 'El nombre del hijo es requerido';
+        }
+
+        if (!child.gender) {
+            newErrors.childGender = 'El género del hijo es requerido';
         }
 
         setErrors(newErrors);
@@ -229,6 +273,14 @@ const TreePage = () => {
         setShowAddModal(true);
     };
 
+    const handleOpenAddChildModal = (person) => {
+        setSelectedPerson(person);
+        setChildFormData(emptyChildForm);
+        setErrors({});
+        setShowEditModal(false);
+        setShowAddChildModal(true);
+    };
+
     const handleAddFounderChild = () => {
         setFormData((prev) => ({
             ...prev,
@@ -246,7 +298,7 @@ const TreePage = () => {
         try {
             await createPerson(treeId, {
                 name: formData.name.trim(),
-                gender: formData.gender || null,
+                gender: formData.gender,
                 progenitor_ids: buildProgenitorIdsFromForm(),
             });
             await loadTreeData();
@@ -280,8 +332,7 @@ const TreePage = () => {
         try {
             await updatePerson(treeId, selectedPerson.id, {
                 name: formData.name.trim(),
-                gender: formData.gender || null,
-                progenitor_ids: buildProgenitorIdsFromForm(),
+                gender: formData.gender,
             });
             await loadTreeData();
             setShowEditModal(false);
@@ -318,6 +369,56 @@ const TreePage = () => {
         setFormData((prev) => ({ ...prev, [name]: value }));
         if (errors[name]) {
             setErrors((prev) => ({ ...prev, [name]: null }));
+        }
+    };
+
+    const handleChildInputChange = (section, fieldName, value) => {
+        const errorKeyByField = {
+            child: {
+                name: 'childName',
+                gender: 'childGender',
+            },
+        };
+        setChildFormData((prev) => ({
+            ...prev,
+            [section]: {
+                ...prev[section],
+                [fieldName]: value,
+            },
+        }));
+        setErrors((prev) => ({ ...prev, [errorKeyByField[section]?.[fieldName]]: null }));
+    };
+
+    const handleAddChild = async (e) => {
+        e.preventDefault();
+        if (!validateChildForm()) return;
+
+        setSubmitting(true);
+        try {
+            const otherFounderId = founderIds.length === 2 && selectedPerson
+                ? founderIds.find((founderId) => founderId !== selectedPerson.id)
+                : null;
+            const shouldUseFounderPair = Boolean(otherFounderId && founderIds.includes(selectedPerson.id));
+            const payload = {
+                child: {
+                    name: childFormData.child.name.trim(),
+                    gender: childFormData.child.gender,
+                },
+                second_parent_mode: shouldUseFounderPair ? 'existing' : 'none',
+            };
+
+            if (shouldUseFounderPair) {
+                payload.second_parent_existing_id = otherFounderId;
+            }
+
+            await createChildForPerson(treeId, selectedPerson.id, payload);
+            await loadTreeData();
+            setShowAddChildModal(false);
+        } catch (error) {
+            console.error('Error creating child:', error);
+            setErrors({ submit: error.response?.data?.detail || 'Error al agregar hijo' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -837,6 +938,7 @@ const TreePage = () => {
                         persons={persons}
                         founderIds={founderIds}
                         onPersonClick={handleOpenEditModal}
+                        onAddChildClick={handleOpenAddChildModal}
                     />
                 )}
             </div>
@@ -866,18 +968,22 @@ const TreePage = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Género</label>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Género <span className="text-red-500">*</span>
+                                    </label>
                                     <select
                                         name="gender"
                                         value={formData.gender}
                                         onChange={handleInputChange}
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                            errors.gender ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                        }`}
                                     >
-                                        <option value="">No especificado</option>
+                                        <option value="">Seleccionar género</option>
                                         <option value="male">Masculino</option>
                                         <option value="female">Femenino</option>
-                                        <option value="other">Otro</option>
                                     </select>
+                                    {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
                                 </div>
 
                                 {renderProgenitorFields(false)}
@@ -912,20 +1018,43 @@ const TreePage = () => {
             )}
 
             {showEditModal && selectedPerson && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-lg shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+                <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
+                    <div
+                        className="w-screen bg-black bg-opacity-30"
+                        onClick={() => setShowEditModal(false)}
+                    />
+                    <aside className="relative h-full w-screen max-w-md overflow-y-auto bg-white shadow-2xl">
                         <div className="p-6">
-                            <div className="flex items-center justify-between mb-4">
-                                <h2 className="text-2xl font-bold text-gray-800">Editar Persona</h2>
+                            <div className="flex items-start justify-between gap-4 mb-5">
+                                <div>
+                                    <h2 className="text-2xl font-bold text-gray-900">Editar Persona</h2>
+                                    <p className="mt-1 text-sm text-gray-500">Persona #{selectedPerson.id}</p>
+                                </div>
                                 <button
-                                    onClick={() => {
-                                        setShowEditModal(false);
-                                        handleOpenDeleteModal(selectedPerson);
-                                    }}
-                                    className="text-red-600 hover:text-red-700 text-sm font-medium"
+                                    type="button"
+                                    onClick={() => setShowEditModal(false)}
+                                    className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
                                 >
-                                    Eliminar
+                                    Cerrar
                                 </button>
+                            </div>
+
+                            <div className="mb-5 flex flex-wrap gap-2">
+                                {founderIds.includes(selectedPerson.id) && (
+                                    <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                                        Fundador
+                                    </span>
+                                )}
+                                {disconnectedPersons.some((person) => person.id === selectedPerson.id) && (
+                                    <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800">
+                                        Sin conectar
+                                    </span>
+                                )}
+                                {descendantsByFounder.has(selectedPerson.id) && (
+                                    <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
+                                        Descendiente
+                                    </span>
+                                )}
                             </div>
 
                             <form onSubmit={handleEditPerson} className="space-y-4">
@@ -947,21 +1076,46 @@ const TreePage = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Género</label>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Género <span className="text-red-500">*</span>
+                                    </label>
                                     <select
                                         name="gender"
                                         value={formData.gender}
                                         onChange={handleInputChange}
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                            errors.gender ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                        }`}
                                     >
-                                        <option value="">No especificado</option>
+                                        <option value="">Seleccionar género</option>
                                         <option value="male">Masculino</option>
                                         <option value="female">Femenino</option>
-                                        <option value="other">Otro</option>
                                     </select>
+                                    {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
                                 </div>
 
-                                {renderProgenitorFields(founderIds.includes(selectedPerson.id))}
+                                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                                    <p className="text-sm font-medium text-gray-700">Progenitores actuales</p>
+                                    {getVisibleProgenitorIds(selectedPerson).length === 0 ? (
+                                        <p className="mt-2 text-sm text-gray-500">Sin progenitores registrados.</p>
+                                    ) : (
+                                        <div className="mt-2 space-y-2">
+                                            {getVisibleProgenitorIds(selectedPerson).map((progenitorId) => {
+                                                const progenitor = personsById[progenitorId];
+                                                return (
+                                                    <div
+                                                        key={progenitorId}
+                                                        className="rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700"
+                                                    >
+                                                        {progenitor
+                                                            ? `${progenitor.name} - ${formatGender(progenitor.gender)}`
+                                                            : `Persona #${progenitorId}`}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
 
                                 {errors.submit && (
                                     <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
@@ -969,10 +1123,97 @@ const TreePage = () => {
                                     </div>
                                 )}
 
-                                <div className="flex gap-3 pt-4">
+                                <div className="grid gap-3 pt-2">
                                     <button
                                         type="button"
-                                        onClick={() => setShowEditModal(false)}
+                                        onClick={() => handleOpenAddChildModal(selectedPerson)}
+                                        className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+                                        disabled={submitting}
+                                    >
+                                        Agregar hijo
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                                        disabled={submitting}
+                                    >
+                                        {submitting ? 'Guardando...' : 'Guardar cambios'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setShowEditModal(false);
+                                            handleOpenDeleteModal(selectedPerson);
+                                        }}
+                                        className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                                        disabled={submitting}
+                                    >
+                                        Eliminar persona
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </aside>
+                </div>
+            )}
+
+            {showAddChildModal && selectedPerson && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+                    <div className="bg-white rounded-lg shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
+                        <div className="p-6">
+                            <h2 className="text-2xl font-bold mb-1 text-gray-800">Agregar hijo</h2>
+                            <p className="text-sm text-gray-500 mb-5">
+                                Progenitor 1: <span className="font-medium text-gray-700">{selectedPerson.name}</span>
+                            </p>
+
+                            <form onSubmit={handleAddChild} className="space-y-5">
+                                <div className="space-y-3">
+                                    <h3 className="text-sm font-semibold text-gray-800">Datos del hijo</h3>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                                            Nombre <span className="text-red-500">*</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={childFormData.child.name}
+                                            onChange={(e) => handleChildInputChange('child', 'name', e.target.value)}
+                                            className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                errors.childName ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                            }`}
+                                            placeholder="Ej: Sofía Pérez"
+                                        />
+                                        {errors.childName && <p className="text-red-500 text-sm mt-1">{errors.childName}</p>}
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                                            Género <span className="text-red-500">*</span>
+                                        </label>
+                                        <select
+                                            value={childFormData.child.gender}
+                                            onChange={(e) => handleChildInputChange('child', 'gender', e.target.value)}
+                                            className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                errors.childGender ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                            }`}
+                                        >
+                                            <option value="">Seleccionar género</option>
+                                            <option value="male">Masculino</option>
+                                            <option value="female">Femenino</option>
+                                        </select>
+                                        {errors.childGender && <p className="text-red-500 text-sm mt-1">{errors.childGender}</p>}
+                                    </div>
+                                </div>
+
+                                {errors.submit && (
+                                    <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
+                                        {errors.submit}
+                                    </div>
+                                )}
+
+                                <div className="flex gap-3 pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAddChildModal(false)}
                                         className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition"
                                         disabled={submitting}
                                     >
@@ -983,7 +1224,7 @@ const TreePage = () => {
                                         className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
                                         disabled={submitting}
                                     >
-                                        {submitting ? 'Guardando...' : 'Guardar Cambios'}
+                                        {submitting ? 'Guardando...' : 'Agregar hijo'}
                                     </button>
                                 </div>
                             </form>

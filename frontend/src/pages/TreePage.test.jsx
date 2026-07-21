@@ -6,13 +6,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TreePage from './TreePage';
 
 vi.mock('../components/FamilyTree', () => ({
-    default: forwardRef(({ persons, founderIds }, ref) => {
+    default: forwardRef(({ persons, founderIds, onPersonClick, onAddChildClick }, ref) => {
         useImperativeHandle(ref, () => ({
             exportAsPdf: vi.fn().mockResolvedValue(undefined),
         }));
         return (
             <div data-testid="family-tree">
                 {persons.length} personas · {founderIds.length} fundadores
+                {persons.map((person) => (
+                    <div key={person.id}>
+                        <button type="button" onClick={() => onPersonClick(person)}>
+                            {person.name}
+                        </button>
+                        <button type="button" onClick={() => onAddChildClick(person)}>
+                            Agregar hijo {person.name}
+                        </button>
+                    </div>
+                ))}
             </div>
         );
     }),
@@ -31,6 +41,7 @@ const apiMocks = vi.hoisted(() => ({
     unlockBranchLink: vi.fn(),
     exportTreeAsText: vi.fn(),
     createPerson: vi.fn(),
+    createChildForPerson: vi.fn(),
     updatePerson: vi.fn(),
     deletePerson: vi.fn(),
     setTreeFounders: vi.fn(),
@@ -98,6 +109,7 @@ describe('TreePage V2 visualization', () => {
         expect(screen.getByText('Ramas principales')).toBeInTheDocument();
         expect(screen.getByText('0 descendientes debajo de esta rama')).toBeInTheDocument();
         expect(screen.getByTestId('family-tree')).toHaveTextContent('3 personas · 2 fundadores');
+        expect(screen.queryByText('Progenitores externos')).not.toBeInTheDocument();
     });
 
     it('saves founders through the V2 endpoint', async () => {
@@ -149,19 +161,25 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getByPlaceholderText('Ej: Juan Pérez'), {
             target: { value: 'Candidato' },
         });
+        fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
+            target: { value: 'male' },
+        });
         fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
 
         await waitFor(() => {
             expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
                 name: 'Candidato',
-                gender: null,
+                gender: 'male',
                 progenitor_ids: [],
             });
         });
     });
 
-    it('requires progenitors for non-founder people once founders exist', async () => {
+    it('allows auxiliary people without progenitors once founders exist', async () => {
         mockTreeData();
+        apiMocks.createPerson.mockResolvedValue({
+            data: { id: 4, name: 'Nodo Suelto', gender: 'female', progenitor_ids: [] },
+        });
 
         renderTreePage();
 
@@ -170,13 +188,21 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getByPlaceholderText('Ej: Juan Pérez'), {
             target: { value: 'Nodo Suelto' },
         });
+        fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
+            target: { value: 'female' },
+        });
         const progenitorSelects = screen.getAllByRole('combobox').slice(-2);
         fireEvent.change(progenitorSelects[0], { target: { value: '' } });
         fireEvent.change(progenitorSelects[1], { target: { value: '' } });
         fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
 
-        expect(await screen.findByText('Toda persona no fundadora debe tener al menos un progenitor')).toBeInTheDocument();
-        expect(apiMocks.createPerson).not.toHaveBeenCalled();
+        await waitFor(() => {
+            expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
+                name: 'Nodo Suelto',
+                gender: 'female',
+                progenitor_ids: [],
+            });
+        });
     });
 
     it('creates a child with both founders through progenitor_ids', async () => {
@@ -192,16 +218,120 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getByPlaceholderText('Ej: Juan Pérez'), {
             target: { value: 'Hija' },
         });
+        fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
+            target: { value: 'female' },
+        });
         fireEvent.click(screen.getByRole('button', { name: 'Asignar ambos fundadores' }));
         fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
 
         await waitFor(() => {
             expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
                 name: 'Hija',
-                gender: null,
+                gender: 'female',
                 progenitor_ids: [1, 2],
             });
         });
+    });
+
+    it('adds a child from an existing person through the transactional endpoint', async () => {
+        mockTreeData();
+        apiMocks.createChildForPerson.mockResolvedValue({
+            data: { child: { id: 4, name: 'Nieta', gender: 'female', progenitor_ids: [3] } },
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo Hijo' }));
+        fireEvent.change(screen.getByPlaceholderText('Ej: Sofía Pérez'), {
+            target: { value: 'Nieta' },
+        });
+        fireEvent.change(screen.getAllByRole('combobox').slice(-1)[0], {
+            target: { value: 'female' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        await waitFor(() => {
+            expect(apiMocks.createChildForPerson).toHaveBeenCalledWith('42', 3, {
+                child: { name: 'Nieta', gender: 'female' },
+                second_parent_mode: 'none',
+            });
+        });
+    });
+
+    it('adds a child from a founder using both founders automatically', async () => {
+        mockTreeData();
+        apiMocks.createChildForPerson.mockResolvedValue({
+            data: { child: { id: 4, name: 'Hija Fundadora', gender: 'female', progenitor_ids: [1, 2] } },
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo Abuela' }));
+        fireEvent.change(screen.getByPlaceholderText('Ej: Sofía Pérez'), {
+            target: { value: 'Hija Fundadora' },
+        });
+        fireEvent.change(screen.getAllByRole('combobox').slice(-1)[0], {
+            target: { value: 'female' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
+
+        await waitFor(() => {
+            expect(apiMocks.createChildForPerson).toHaveBeenCalledWith('42', 1, {
+                child: { name: 'Hija Fundadora', gender: 'female' },
+                second_parent_mode: 'existing',
+                second_parent_existing_id: 2,
+            });
+        });
+    });
+
+    it('edits a person from the side panel without rewriting progenitors', async () => {
+        mockTreeData();
+        apiMocks.updatePerson.mockResolvedValue({
+            data: { id: 3, name: 'Hijo Actualizado', gender: 'male', progenitor_ids: [1, 2] },
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        fireEvent.click(screen.getByRole('button', { name: 'Hijo' }));
+
+        expect(await screen.findByText('Editar Persona')).toBeInTheDocument();
+        expect(screen.getByText('Progenitores actuales')).toBeInTheDocument();
+        expect(screen.getByText('Abuela - Femenino')).toBeInTheDocument();
+        expect(screen.getByText('Abuelo - Masculino')).toBeInTheDocument();
+
+        fireEvent.change(screen.getByDisplayValue('Hijo'), {
+            target: { value: 'Hijo Actualizado' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        await waitFor(() => {
+            expect(apiMocks.updatePerson).toHaveBeenCalledWith('42', 3, {
+                name: 'Hijo Actualizado',
+                gender: 'male',
+            });
+        });
+    });
+
+    it('hides external progenitors from the edit panel', async () => {
+        mockTreeData({
+            persons: [
+                ...basePersons,
+                { id: 4, name: 'Sofie Externa', gender: 'female', progenitor_ids: [], children_ids: [5] },
+                { id: 5, name: 'Nora API', gender: 'female', progenitor_ids: [3, 4], children_ids: [] },
+            ],
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Fundadores del árbol');
+        fireEvent.click(screen.getByRole('button', { name: 'Nora API' }));
+
+        expect(await screen.findByText('Editar Persona')).toBeInTheDocument();
+        expect(screen.getByText('Hijo - Masculino')).toBeInTheDocument();
+        expect(screen.queryByText('Sofie Externa - Femenino')).not.toBeInTheDocument();
     });
 
     it('generates and copies a private branch link', async () => {
