@@ -222,6 +222,8 @@ const FamilyTree = forwardRef(({
     onAddChildClick,
     readOnly = false,
     showNodeActions = true,
+    showControls = true,
+    showMiniMap = true,
     className = 'h-[calc(100vh-200px)]',
 }, ref) => {
     const wrapperRef = useRef(null);
@@ -324,19 +326,23 @@ const FamilyTree = forwardRef(({
                 attributionPosition="bottom-left"
             >
                 <Background color="#e5e7eb" gap={16} />
-                <Controls
-                    showInteractive={false}
-                    className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
-                />
-                <MiniMap
-                    nodeColor={(node) => (
-                        node.type === 'union'
-                            ? '#64748b'
-                            : getGenderStyles(node.data.gender).minimap
-                    )}
-                    maskColor="rgba(0, 0, 0, 0.1)"
-                    className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
-                />
+                {showControls && (
+                    <Controls
+                        showInteractive={false}
+                        className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
+                    />
+                )}
+                {showMiniMap && (
+                    <MiniMap
+                        nodeColor={(node) => (
+                            node.type === 'union'
+                                ? '#64748b'
+                                : getGenderStyles(node.data.gender).minimap
+                        )}
+                        maskColor="rgba(0, 0, 0, 0.1)"
+                        className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
+                    />
+                )}
             </ReactFlow>
         </div>
     );

@@ -718,7 +718,9 @@ const BranchPage = () => {
                                     founderIds={previewGraph.founderIds}
                                     readOnly={isReadOnly}
                                     showNodeActions={false}
-                                    className="h-[360px] sm:h-[430px] lg:h-[560px]"
+                                    showControls={false}
+                                    showMiniMap={false}
+                                    className="h-[300px] sm:h-[360px] md:h-[430px] lg:h-[560px]"
                                     onPersonClick={(person) => setSelectedPreviewKey(person.local_key ?? null)}
                                     onAddChildClick={(person) => handleAddChildFromPreview(person.local_key ?? null)}
                                 />
