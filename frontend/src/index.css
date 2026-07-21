@@ -1,3 +1,8 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+.react-flow__attribution a {
+  pointer-events: none;
+  cursor: default;
+}
