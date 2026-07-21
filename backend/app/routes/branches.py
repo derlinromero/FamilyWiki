@@ -256,13 +256,7 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload, root_person: Per
                     detail="Dos progenitores del borrador deben tener géneros distintos",
                 )
 
-        siblings = children_by_parent[parent_key]
-        if any(normalized_name_by_key[sibling_key] == normalized_name_by_key[child_key] for sibling_key in siblings):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="No se permiten nombres duplicados bajo el mismo padre",
-            )
-        siblings.append(child_key)
+        children_by_parent[parent_key].append(child_key)
 
     for person_key in person_by_key:
         if person_key not in parents_by_child:

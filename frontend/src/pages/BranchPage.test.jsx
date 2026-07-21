@@ -144,7 +144,7 @@ describe('BranchPage phase 5', () => {
 
         expect(await screen.findByText((content) => content.includes('Luis Pérez'))).toBeInTheDocument();
 
-        fireEvent.click(screen.getAllByRole('button', { name: 'Editar nombre' })[0]);
+        fireEvent.click(screen.getAllByRole('button', { name: 'Editar información' })[0]);
         fireEvent.change(screen.getByLabelText('Editar nombre de Ana Pérez'), {
             target: { value: 'Ana Gómez' },
         });
@@ -162,7 +162,7 @@ describe('BranchPage phase 5', () => {
         expect(globalThis.confirm).toHaveBeenCalled();
     });
 
-    it('blocks duplicate names under the same parent before saving', async () => {
+    it('warns about duplicate names under the same parent without blocking save', async () => {
         apiMocks.getPublicBranch.mockResolvedValue({
             data: {
                 token: 'token-duplicate',
@@ -190,8 +190,8 @@ describe('BranchPage phase 5', () => {
         selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
-        expect(await screen.findByText('No se permiten nombres duplicados bajo el mismo padre.')).toBeInTheDocument();
-        expect(apiMocks.saveBranchDraft).not.toHaveBeenCalled();
+        expect(await screen.findByText('Hay más de una persona llamada Ana Pérez bajo Carlos Pérez.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled();
         randomUuidSpy.mockRestore();
     });
 

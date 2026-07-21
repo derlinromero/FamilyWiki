@@ -148,7 +148,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
             },
         )
 
-    def test_reject_duplicate_names_under_same_parent(self):
+    def test_allow_duplicate_names_under_same_parent_with_preview_warning(self):
         _, _, _, branch = self.create_branch_link()
         payload = {
             "persons": [
@@ -162,8 +162,22 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         }
 
         response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
-        self.assertEqual(response.status_code, 422, response.text)
-        self.assertIn("duplicados bajo el mismo padre", response.json()["detail"])
+        self.assertEqual(response.status_code, 200, response.text)
+        expected_payload = {
+            "persons": [
+                {"local_key": "a", "name": "Ana", "gender": "female"},
+                {"local_key": "b", "name": "ana", "gender": "female"},
+            ],
+            "relationships": payload["relationships"],
+        }
+        self.assertEqual(response.json()["draft"], expected_payload)
+
+        preview_response = self.client.get(f"/branches/{branch['token']}/preview")
+        self.assertEqual(preview_response.status_code, 200, preview_response.text)
+        self.assertEqual(
+            preview_response.json()["warnings"],
+            ["Nombre duplicado bajo el mismo padre: ana"],
+        )
 
     def test_reject_two_progenitors_with_same_gender_when_one_is_branch_root(self):
         _, _, _, branch = self.create_branch_link()

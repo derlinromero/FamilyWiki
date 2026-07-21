@@ -107,9 +107,31 @@ function collectReachableKeys(childrenByParent) {
     return reachable;
 }
 
+function collectDuplicateNameWarnings(rootPerson, draft) {
+    const { personsByKey } = buildDraftGraph(draft);
+    const namesByParent = new Map();
+    const warnings = [];
+
+    draft.relationships.forEach((relationship) => {
+        const parentKey = relationship.parent_key ?? null;
+        const child = personsByKey[relationship.child_key];
+        if (!child || (parentKey !== null && !personsByKey[parentKey])) return;
+
+        const normalizedChildName = normalizeName(child.name).toLowerCase();
+        const seenNames = namesByParent.get(parentKey) || new Set();
+        if (seenNames.has(normalizedChildName)) {
+            const parentName = parentKey === null ? rootPerson.name : personsByKey[parentKey]?.name || 'este progenitor';
+            warnings.push(`Hay más de una persona llamada ${child.name} bajo ${parentName}.`);
+        }
+        seenNames.add(normalizedChildName);
+        namesByParent.set(parentKey, seenNames);
+    });
+
+    return Array.from(new Set(warnings));
+}
+
 function collectDraftValidationIssues(rootPerson, draft) {
     const { personsByKey, childrenByParent, parentsByChild } = buildDraftGraph(draft);
-    const namesByParent = new Map();
     const issues = [];
     const seenRelationships = new Set();
 
@@ -132,15 +154,6 @@ function collectDraftValidationIssues(rootPerson, draft) {
             issues.push('No se permiten relaciones duplicadas en el borrador.');
         }
         seenRelationships.add(relationshipKey);
-
-        const normalizedChildName = normalizeName(child.name).toLowerCase();
-        const seenNames = namesByParent.get(parentKey) || new Set();
-        if (seenNames.has(normalizedChildName)) {
-            const parentName = parentKey === null ? rootPerson.name : personsByKey[parentKey]?.name || 'este progenitor';
-            issues.push(`Nombre duplicado bajo ${parentName}: ${child.name}`);
-        }
-        seenNames.add(normalizedChildName);
-        namesByParent.set(parentKey, seenNames);
     });
 
     draft.persons.forEach((person) => {
@@ -278,6 +291,10 @@ const BranchPage = () => {
     );
     const validationIssues = useMemo(
         () => branch ? collectDraftValidationIssues(branch.root_person, draft) : [],
+        [branch, draft]
+    );
+    const validationWarnings = useMemo(
+        () => branch ? collectDuplicateNameWarnings(branch.root_person, draft) : [],
         [branch, draft]
     );
     const hasValidationIssues = validationIssues.length > 0;
@@ -428,16 +445,6 @@ const BranchPage = () => {
         }
 
         const parentKey = selectedParent === '__ROOT__' ? null : selectedParent;
-        const siblingNames = draft.relationships
-            .filter((relationship) => relationship.parent_key === parentKey)
-            .map((relationship) => personsByKey[relationship.child_key]?.name || '')
-            .map((name) => normalizeName(name).toLowerCase());
-
-        if (siblingNames.includes(normalizedName.toLowerCase())) {
-            setError('No se permiten nombres duplicados bajo el mismo padre.');
-            return;
-        }
-
         const newKey = createLocalKey();
         updateDraft((currentDraft) => ({
             persons: [...currentDraft.persons, { local_key: newKey, name: normalizedName, gender: newChildGender }],
@@ -533,18 +540,6 @@ const BranchPage = () => {
 
         if (wouldBreakTwoProgenitorRule) {
             setError(`No se puede cambiar el género de ${existingPerson?.name || 'esta persona'} porque dejaría dos progenitores del mismo género.`);
-            return;
-        }
-
-        const relationship = draft.relationships.find((item) => item.child_key === localKey);
-        const parentKey = relationship?.parent_key ?? null;
-        const siblingNames = draft.relationships
-            .filter((item) => item.parent_key === parentKey && item.child_key !== localKey)
-            .map((item) => personsByKey[item.child_key]?.name || '')
-            .map((name) => normalizeName(name).toLowerCase());
-
-        if (siblingNames.includes(normalizedName.toLowerCase())) {
-            setError('No se permiten nombres duplicados bajo el mismo padre.');
             return;
         }
 
@@ -660,7 +655,7 @@ const BranchPage = () => {
                                 onClick={() => handleStartEditing(node)}
                                 className="rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
                             >
-                                Editar nombre
+                                Editar información
                             </button>
                         )}
                         {!isReadOnly && node.local_key !== null && (
@@ -866,11 +861,22 @@ const BranchPage = () => {
                     )}
 
                     {hasValidationIssues && (
-                        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                            <p className="font-medium text-amber-900 mb-2">Advertencias que debes corregir</p>
-                            <ul className="list-disc ml-5 text-sm text-amber-800">
+                        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4">
+                            <p className="font-medium text-red-900 mb-2">Errores que debes corregir</p>
+                            <ul className="list-disc ml-5 text-sm text-red-800">
                                 {validationIssues.map((issue) => (
                                     <li key={issue}>{issue}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
+                    {validationWarnings.length > 0 && (
+                        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                            <p className="font-medium text-amber-900 mb-2">Advertencias</p>
+                            <ul className="list-disc ml-5 text-sm text-amber-800">
+                                {validationWarnings.map((warning) => (
+                                    <li key={warning}>{warning}</li>
                                 ))}
                             </ul>
                         </div>
