@@ -62,10 +62,11 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def create_person(self, tree_id, name, parent_id=None, children_ids=None, gender="male"):
+    def create_person(self, tree_id, name, parent_id=None, children_ids=None, gender="male", birth_date="1980-01-01"):
         payload = {
             "name": name,
             "gender": gender,
+            "birth_date": birth_date,
             "parent_id": parent_id,
             "children_ids": children_ids or [],
         }
@@ -98,7 +99,12 @@ class Phase3BranchDraftsTests(unittest.TestCase):
                 "token": branch["token"],
                 "status": "draft",
                 "tree_name": "Tree Test",
-                "root_person": {"id": child["id"], "name": "Hijo", "gender": "male"},
+                "root_person": {
+                    "id": child["id"],
+                    "name": "Hijo",
+                    "gender": "male",
+                    "birth_date": "1980-01-01",
+                },
                 "draft": {"persons": [], "relationships": []},
             },
         )
@@ -108,7 +114,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
 
         first_payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female"},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},
@@ -125,11 +131,27 @@ class Phase3BranchDraftsTests(unittest.TestCase):
 
         first_response = self.client.put(f"/branches/{branch['token']}/draft", json=first_payload)
         self.assertEqual(first_response.status_code, 200, first_response.text)
-        self.assertEqual(first_response.json()["draft"], first_payload)
+        self.assertEqual(
+            first_response.json()["draft"],
+            {
+                "persons": [
+                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
+                ],
+                "relationships": first_payload["relationships"],
+            },
+        )
 
         second_response = self.client.put(f"/branches/{branch['token']}/draft", json=second_payload)
         self.assertEqual(second_response.status_code, 200, second_response.text)
-        self.assertEqual(second_response.json()["draft"], second_payload)
+        self.assertEqual(
+            second_response.json()["draft"],
+            {
+                "persons": [
+                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": None},
+                ],
+                "relationships": second_payload["relationships"],
+            },
+        )
 
         preview_response = self.client.get(f"/branches/{branch['token']}/preview")
         self.assertEqual(preview_response.status_code, 200, preview_response.text)
@@ -152,7 +174,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         _, _, _, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female"},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
                 {"local_key": "b", "name": "  ana  ", "gender": "female"},
             ],
             "relationships": [
@@ -165,8 +187,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         expected_payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female"},
-                {"local_key": "b", "name": "ana", "gender": "female"},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
+                {"local_key": "b", "name": "ana", "gender": "female", "birth_date": None},
             ],
             "relationships": payload["relationships"],
         }
@@ -219,8 +241,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         tree, _, child, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female"},
-                {"local_key": "b", "name": "Luis", "gender": "male"},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
+                {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": "2020-01-01"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},
@@ -255,11 +277,29 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(publish_response.status_code, 422, publish_response.text)
         self.assertIn("al menos un descendiente", publish_response.json()["detail"])
 
+    def test_save_branch_draft_allows_missing_birth_date_but_publish_rejects_it(self):
+        _, _, _, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {"local_key": "a", "name": "Ana", "gender": "female"},
+            ],
+            "relationships": [
+                {"parent_key": None, "child_key": "a"},
+            ],
+        }
+
+        save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+
+        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        self.assertEqual(publish_response.status_code, 422, publish_response.text)
+        self.assertIn("fecha de nacimiento", publish_response.json()["detail"])
+
     def test_reject_publish_when_branch_root_already_has_real_children(self):
         tree, _, child, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female"},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},

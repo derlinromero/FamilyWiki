@@ -59,8 +59,8 @@ class V2GenealogyModelTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def create_person(self, tree_id, name, gender="male", progenitor_ids=None):
-        payload = {"name": name, "gender": gender}
+    def create_person(self, tree_id, name, gender="male", progenitor_ids=None, birth_date="1980-01-01"):
+        payload = {"name": name, "gender": gender, "birth_date": birth_date}
         if progenitor_ids is not None:
             payload["progenitor_ids"] = progenitor_ids
         response = self.client.post(f"/trees/{tree_id}/persons", json=payload)
@@ -151,6 +151,7 @@ class V2GenealogyModelTests(unittest.TestCase):
             json={
                 "name": "Sofia",
                 "gender": "female",
+                "birth_date": "2020-01-01",
                 "progenitor_ids": [founder_1["id"], child["id"]],
             },
         )
@@ -169,7 +170,7 @@ class V2GenealogyModelTests(unittest.TestCase):
         response = self.client.post(
             f"/trees/{tree['id']}/persons/{child['id']}/children",
             json={
-                "child": {"name": "Nora", "gender": "female"},
+                "child": {"name": "Nora", "gender": "female", "birth_date": "2020-01-01"},
                 "second_parent_mode": "existing",
                 "second_parent_existing_id": external_parent["id"],
             },
@@ -216,9 +217,9 @@ class V2GenealogyModelTests(unittest.TestCase):
         response = self.client.post(
             f"/trees/{tree['id']}/persons/{founder_1['id']}/children",
             json={
-                "child": {"name": "Carlos", "gender": "male"},
+                "child": {"name": "Carlos", "gender": "male", "birth_date": "2020-01-01"},
                 "second_parent_mode": "create",
-                "second_parent": {"name": "Marta", "gender": "female"},
+                "second_parent": {"name": "Marta", "gender": "female", "birth_date": "1980-01-01"},
             },
         )
 
@@ -241,7 +242,7 @@ class V2GenealogyModelTests(unittest.TestCase):
         response = self.client.post(
             f"/trees/{tree['id']}/persons/{child['id']}/children",
             json={
-                "child": {"name": "Nora", "gender": "female"},
+                "child": {"name": "Nora", "gender": "female", "birth_date": "2020-01-01"},
                 "second_parent_mode": "existing",
                 "second_parent_existing_id": external_parent["id"],
             },
@@ -261,9 +262,9 @@ class V2GenealogyModelTests(unittest.TestCase):
         response = self.client.post(
             f"/trees/{tree['id']}/persons/{child['id']}/children",
             json={
-                "child": {"name": "Nora", "gender": "female"},
+                "child": {"name": "Nora", "gender": "female", "birth_date": "2020-01-01"},
                 "second_parent_mode": "create",
-                "second_parent": {"name": "Sofia", "gender": "female"},
+                "second_parent": {"name": "Sofia", "gender": "female", "birth_date": "1980-01-01"},
             },
         )
 
@@ -279,10 +280,32 @@ class V2GenealogyModelTests(unittest.TestCase):
 
         response = self.client.post(
             f"/trees/{tree['id']}/persons",
-            json={"name": "Alex", "gender": "other"},
+            json={"name": "Alex", "gender": "other", "birth_date": "1980-01-01"},
         )
 
         self.assertEqual(response.status_code, 422, response.text)
+
+    def test_create_person_requires_birth_date(self):
+        tree = self.create_tree()
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons",
+            json={"name": "Ana", "gender": "female"},
+        )
+
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn("fecha de nacimiento", response.json()["detail"])
+
+    def test_create_person_rejects_future_birth_date(self):
+        tree = self.create_tree()
+
+        response = self.client.post(
+            f"/trees/{tree['id']}/persons",
+            json={"name": "Ana", "gender": "female", "birth_date": "2999-01-01"},
+        )
+
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn("futuro", response.json()["detail"])
 
 
 if __name__ == "__main__":

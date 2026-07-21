@@ -58,9 +58,9 @@ const baseTree = {
 };
 
 const basePersons = [
-    { id: 1, name: 'Abuela', gender: 'female', progenitor_ids: [], children_ids: [3] },
-    { id: 2, name: 'Abuelo', gender: 'male', progenitor_ids: [], children_ids: [3] },
-    { id: 3, name: 'Hijo', gender: 'male', progenitor_ids: [1, 2], children_ids: [] },
+    { id: 1, name: 'Abuela', gender: 'female', birth_date: '1940-01-01', progenitor_ids: [], children_ids: [3] },
+    { id: 2, name: 'Abuelo', gender: 'male', birth_date: '1938-01-01', progenitor_ids: [], children_ids: [3] },
+    { id: 3, name: 'Hijo', gender: 'male', birth_date: '1970-01-01', progenitor_ids: [1, 2], children_ids: [] },
 ];
 
 function mockTreeData({
@@ -82,6 +82,12 @@ function renderTreePage() {
             </Routes>
         </MemoryRouter>
     );
+}
+
+function fillBirthDate(label = 'Fecha de nacimiento', value = '1980-01-01') {
+    fireEvent.change(screen.getByLabelText(label), {
+        target: { value },
+    });
 }
 
 describe('TreePage V2 visualization', () => {
@@ -147,7 +153,7 @@ describe('TreePage V2 visualization', () => {
                 founder_person_1_id: null,
                 founder_person_2_id: null,
             },
-            persons: [{ id: 1, name: 'Candidata', gender: 'female', progenitor_ids: [], children_ids: [] }],
+            persons: [{ id: 1, name: 'Candidata', gender: 'female', birth_date: '1980-01-01', progenitor_ids: [], children_ids: [] }],
             branches: [],
         });
         apiMocks.createPerson.mockResolvedValue({
@@ -164,12 +170,14 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
             target: { value: 'male' },
         });
+        fillBirthDate();
         fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
 
         await waitFor(() => {
             expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
                 name: 'Candidato',
                 gender: 'male',
+                birth_date: '1980-01-01',
                 progenitor_ids: [],
             });
         });
@@ -191,6 +199,7 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
             target: { value: 'female' },
         });
+        fillBirthDate();
         const progenitorSelects = screen.getAllByRole('combobox').slice(-2);
         fireEvent.change(progenitorSelects[0], { target: { value: '' } });
         fireEvent.change(progenitorSelects[1], { target: { value: '' } });
@@ -200,6 +209,7 @@ describe('TreePage V2 visualization', () => {
             expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
                 name: 'Nodo Suelto',
                 gender: 'female',
+                birth_date: '1980-01-01',
                 progenitor_ids: [],
             });
         });
@@ -221,6 +231,7 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
             target: { value: 'female' },
         });
+        fillBirthDate();
         fireEvent.click(screen.getByRole('button', { name: 'Asignar ambos fundadores' }));
         fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
 
@@ -228,6 +239,7 @@ describe('TreePage V2 visualization', () => {
             expect(apiMocks.createPerson).toHaveBeenCalledWith('42', {
                 name: 'Hija',
                 gender: 'female',
+                birth_date: '1980-01-01',
                 progenitor_ids: [1, 2],
             });
         });
@@ -246,6 +258,7 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getAllByRole('combobox').slice(-3)[0], {
             target: { value: 'female' },
         });
+        fillBirthDate();
         const progenitorSelects = screen.getAllByRole('combobox').slice(-2);
         fireEvent.change(progenitorSelects[0], { target: { value: '1' } });
         fireEvent.change(progenitorSelects[1], { target: { value: '3' } });
@@ -271,11 +284,12 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getAllByRole('combobox').slice(-1)[0], {
             target: { value: 'female' },
         });
+        fillBirthDate('Fecha de nacimiento del hijo', '2020-01-01');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         await waitFor(() => {
             expect(apiMocks.createChildForPerson).toHaveBeenCalledWith('42', 3, {
-                child: { name: 'Nieta', gender: 'female' },
+                child: { name: 'Nieta', gender: 'female', birth_date: '2020-01-01' },
                 second_parent_mode: 'none',
             });
         });
@@ -297,11 +311,12 @@ describe('TreePage V2 visualization', () => {
         fireEvent.change(screen.getAllByRole('combobox').slice(-1)[0], {
             target: { value: 'female' },
         });
+        fillBirthDate('Fecha de nacimiento del hijo', '2020-01-01');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         await waitFor(() => {
             expect(apiMocks.createChildForPerson).toHaveBeenCalledWith('42', 1, {
-                child: { name: 'Hija Fundadora', gender: 'female' },
+                child: { name: 'Hija Fundadora', gender: 'female', birth_date: '2020-01-01' },
                 second_parent_mode: 'existing',
                 second_parent_existing_id: 2,
             });
@@ -333,6 +348,7 @@ describe('TreePage V2 visualization', () => {
             expect(apiMocks.updatePerson).toHaveBeenCalledWith('42', 3, {
                 name: 'Hijo Actualizado',
                 gender: 'male',
+                birth_date: '1970-01-01',
             });
         });
     });

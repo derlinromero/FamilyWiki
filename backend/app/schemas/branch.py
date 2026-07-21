@@ -23,6 +23,8 @@ class BranchPublicRootPerson(BaseModel):
     id: int
     name: str
     gender: Gender
+    birth_date: date | None = None
+    photo_url: str | None = None
 
 
 class BranchDraftPersonInput(BaseModel):
