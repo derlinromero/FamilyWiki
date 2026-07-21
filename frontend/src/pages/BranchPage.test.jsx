@@ -404,6 +404,53 @@ describe('BranchPage phase 5', () => {
         randomUuidSpy.mockRestore();
     });
 
+    it('keeps the current guided-form person selected after saving', async () => {
+        const savedDraft = {
+            persons: [
+                { local_key: 'child-1', name: 'Ana Pérez', gender: 'female' },
+                { local_key: 'grandchild-1', name: 'Luis Pérez', gender: 'male' },
+            ],
+            relationships: [
+                { parent_key: null, child_key: 'child-1' },
+                { parent_key: 'child-1', child_key: 'grandchild-1' },
+            ],
+        };
+
+        apiMocks.getPublicBranch.mockResolvedValue({
+            data: {
+                token: 'token-preserve-parent',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
+                draft: savedDraft,
+            },
+        });
+        apiMocks.saveBranchDraft.mockResolvedValue({
+            data: {
+                token: 'token-preserve-parent',
+                status: 'draft',
+                tree_name: 'Árbol QA',
+                root_person: { id: 2, name: 'Carlos Pérez', gender: 'male' },
+                draft: savedDraft,
+            },
+        });
+
+        renderBranchPage('token-preserve-parent');
+
+        const parentSelector = await screen.findByLabelText('Persona que estamos completando');
+        fireEvent.change(parentSelector, { target: { value: 'child-1' } });
+
+        expect(parentSelector).toHaveValue('child-1');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+
+        await waitFor(() => {
+            expect(apiMocks.saveBranchDraft).toHaveBeenCalledWith('token-preserve-parent', savedDraft);
+        });
+        expect(parentSelector).toHaveValue('child-1');
+        expect(screen.getByText('Borrador guardado.')).toBeInTheDocument();
+    });
+
     it('does not autosave when the branch is read only', async () => {
         apiMocks.getPublicBranch.mockResolvedValue({
             data: {

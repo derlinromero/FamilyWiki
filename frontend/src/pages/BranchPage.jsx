@@ -170,6 +170,19 @@ function getInitialInterviewState(draft) {
     };
 }
 
+function reconcileInterviewState(currentState, savedDraft) {
+    const existingKeys = new Set(savedDraft.persons.map((person) => person.local_key));
+    const currentParentKey = currentState.currentParentKey === null || existingKeys.has(currentState.currentParentKey)
+        ? currentState.currentParentKey
+        : null;
+
+    return {
+        currentParentKey,
+        pendingParentKeys: currentState.pendingParentKeys.filter((key) => existingKeys.has(key)),
+        completedParentKeys: currentState.completedParentKeys.filter((key) => existingKeys.has(key)),
+    };
+}
+
 const BranchPage = () => {
     const { token } = useParams();
     const navigate = useNavigate();
@@ -302,7 +315,7 @@ const BranchPage = () => {
             if (!hasNewerChanges) {
                 setDraft(response.data.draft);
                 draftRef.current = response.data.draft;
-                setInterviewState(getInitialInterviewState(response.data.draft));
+                setInterviewState((currentState) => reconcileInterviewState(currentState, response.data.draft));
                 setDirty(false);
                 setSaveState('saved');
             } else {

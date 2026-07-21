@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { getSharedTree } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
 
 const SharedTreePage = () => {
     const { shareToken } = useParams();
-    const navigate = useNavigate();
     const [tree, setTree] = useState(null);
     const [persons, setPersons] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -46,27 +45,20 @@ const SharedTreePage = () => {
 
     if (error) {
         return (
-            <div className="mn-h-screen flex items-center justify-center bg-gray-50 p-4">
+            <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
                 <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-8 text-center">
                     <div className="text-6xl mb-4">😕</div>
                     <h2 className="text-2xl font-bold text-gray-800 mb-2">
                         {error.includes('no encontrado') ? 'Árbol No Encontrado' : 'Error'}
                     </h2>
                     <p className="text-gray-600 mb-6">{error}</p>
-                    <button
-                        onClick={() => navigate('/login')}
-                        className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
-                    >
-                        Ir a Inicio de Sesión
-                    </button>
                 </div>
             </div>
         );
     }
 
     return (
-        <div className="mn-h-screen bg-gray-50">
-            {/* NAVITAGION - Modo Solo Lectura */}
+        <div className="min-h-screen bg-gray-50">
             <nav className="bg-white shadow-sm border-b-4 border-yellow-400">
                 <div className="max-w-7xl mx-auto px-4 py-4">
                     <div className="flex items-center justify-between">
@@ -80,23 +72,15 @@ const SharedTreePage = () => {
                             </div>
                         </div>
                         <div className="flex items-center gap-3">
-                            {/* Indicador de solo lectura */}
                             <div className="bg-yellow-100 border border-yellow-300 text-yellow-800 px-4 py-2 rounded-lg text-sm font-medium">
                                 👁️ Solo Lectura
                             </div>
-                            <button
-                                onClick={() => navigate('/login')}
-                                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
-                            >
-                                Crear mi Árbol
-                            </button>
                         </div>
                     </div>
                 </div>
             </nav>
 
-            {/* MAIN CONTENT */}
-            <div className="max-w-7xl mx-auto px-4 py-6">
+            <div className="max-w-7xl mx-auto px-4 py-4">
                 {persons.length === 0 ? (
                     <div className="bg-white rounded-lg shadow p-12 text-center">
                         <div className="text-6xl mb-4">🌳</div>
@@ -105,61 +89,17 @@ const SharedTreePage = () => {
                         </p>
                     </div>
                 ) : (
-                    <>
-                        {/* Banner de información */}
-                        <div className="bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200 rounded-lg p-4 mb-4">
-                            <div className="flex items-start gap-3">
-                                <span className="text-2xl">ℹ️</span>
-                                <div className="flex-1">
-                                    <p className="text-blue-800 font-medium mb-1">
-                                        Estás viendo un árbol genealógico compartido
-                                    </p>
-                                    <ul className="text-blue-700 text-sm space-y-1">
-                                        <li>• <strong>Click</strong> en una persona para ver su información</li>
-                                        <li>• <strong>Arrastra</strong> para mover el árbol</li>
-                                        <li>• <strong>Scroll</strong> para hacer zoom</li>
-                                        <li>• Este árbol es de <strong>solo lectura</strong>, no puedes editarlo</li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Árbol Visual */}
-                        <FamilyTree
-                            persons={persons}
-                            founderIds={[
-                                tree?.founder_person_1_id,
-                                tree?.founder_person_2_id,
-                            ].filter(Boolean)}
-                            onPersonClick={() => {}}
-                            readOnly={true}
-                        />
-
-                        {/* Call to Action */}
-                        <div className="mt-6 bg-white rounded-lg shadow p-6 text-center">
-                            <h3 className="text=xl font-bold text-gray-800 mb-2">
-                                ¿Quieres crear tu propio árbol genealógico?
-                            </h3>
-                            <p className="text-gray-600 mb-4">
-                                Registra tu familia, comparte con otros y preserva tu historia familiar
-                            </p>
-                            <button
-                                onClick={() => navigate('/register')}
-                                className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition font-medium"
-                            >
-                                Crear Cuenta Gratis
-                            </button>
-                        </div>
-                    </>
+                    <FamilyTree
+                        persons={persons}
+                        founderIds={[
+                            tree?.founder_person_1_id,
+                            tree?.founder_person_2_id,
+                        ].filter(Boolean)}
+                        onPersonClick={() => {}}
+                        readOnly={true}
+                    />
                 )}
             </div>
-
-            {/* Footer */}
-            <footer className="bg-white border-t mt-12 py-6">
-                <div className="max-w-7xl mx-auto mx-auto px-4 text-center text-gray-600 text-sm">
-                    <p>Árbol Genealógico - Preserva tu historia familiar 🌳</p>
-                </div>
-            </footer>
         </div>
     );
 };
