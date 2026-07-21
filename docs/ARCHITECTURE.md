@@ -1,45 +1,45 @@
 # ARCHITECTURE — FamilyWiki
 
-## Vision Arquitectonica
+## Visión Arquitectónica
 
 FamilyWiki sigue una arquitectura web de tres capas:
 
-- Presentacion: SPA React en `frontend/`.
-- API y aplicacion: FastAPI en `backend/`.
+- Presentación: SPA React en `frontend/`.
+- API y aplicación: FastAPI en `backend/`.
 - Datos: PostgreSQL, normalmente provisto por Neon en este proyecto, accedido mediante SQLAlchemy y migrado con Alembic.
 
 ## Capas Del Sistema
 
 ### Frontend
 
-- `pages/`: pantallas principales como dashboard, arbol, branch page y vistas compartidas.
+- `pages/`: pantallas principales como dashboard, árbol, branch page y vistas compartidas.
 - `components/`: componentes reutilizables y modales.
 - `services/`: cliente HTTP y funciones hacia la API.
-- `context/`: estado global de autenticacion.
+- `context/`: estado global de autenticación.
 
 Componentes clave:
 
-- `TreePage`: administracion del arbol, raiz, ramas, exportacion y editor principal.
-- `BranchPage`: flujo publico de colaboracion por rama con autosave y preview editable.
-- `SharedTreePage`: vista publica compartida del arbol.
-- `FamilyTree`: renderizado visual del arbol con `@xyflow/react`.
+- `TreePage`: administración del árbol, fundadores, ramas, exportación, agregar hijos y editor principal.
+- `BranchPage`: flujo público de colaboración por rama con autosave y preview editable.
+- `SharedTreePage`: vista pública compartida del árbol.
+- `FamilyTree`: renderizado visual del árbol con `@xyflow/react`.
 
 ### Backend
 
-- `app/routes/`: definicion de endpoints.
+- `app/routes/`: definición de endpoints.
 - `app/models/`: modelos SQLAlchemy.
 - `app/schemas/`: esquemas Pydantic.
-- `app/utils/`: autenticacion y utilidades comunes.
-- `database.py`: sesion y base de SQLAlchemy.
-- `startup.py`: logica de arranque y migraciones en contenedor.
+- `app/utils/`: autenticación y utilidades comunes.
+- `database.py`: sesión y base de SQLAlchemy.
+- `startup.py`: lógica de arranque y migraciones en contenedor.
 
 Rutas clave:
 
 - `auth`: registro, login y `me`.
-- `trees`: creacion, detalle, raiz, exportacion y ramas del arbol.
-- `persons`: CRUD de personas por arbol.
+- `trees`: creación, detalle, fundadores, exportación y ramas del árbol.
+- `persons`: CRUD de personas por árbol.
 - `share`: acceso compartido de solo lectura.
-- `branches`: links de rama, borradores, preview y publicacion.
+- `branches`: links de rama, borradores, preview y publicación.
 
 ### Datos
 
@@ -55,14 +55,15 @@ Modelos principales:
 
 ## Flujos Principales
 
-### Administracion Del Arbol
+### Administración Del Árbol
 
-1. Usuario autenticado crea un arbol.
+1. Usuario autenticado crea un árbol.
 2. Agrega personas y relaciones.
-3. Define `root_person_id`.
-4. Gestiona ramas principales desde hijos directos de la raiz.
+3. Define uno o dos fundadores.
+4. Gestiona ramas principales desde hijos directos del núcleo fundador.
+5. Agrega hijos desde personas existentes mediante un flujo simple.
 
-### Colaboracion Por Rama
+### Colaboración Por Rama
 
 1. Admin genera link privado para una rama.
 2. Colaborador abre `/branch/:token`.
@@ -70,26 +71,36 @@ Modelos principales:
 4. Frontend permite agregar descendientes en borrador.
 5. El borrador se guarda por autosave o guardado manual.
 6. El colaborador revisa preview, corrige y publica.
-7. Backend copia los datos al arbol final en transaccion.
+7. Backend copia los datos al árbol final en transacción.
 
-### Comparticion Publica
+### Compartición Pública
 
-1. Admin genera un token de arbol compartido.
-2. Visitante abre la ruta publica.
-3. El arbol se muestra en modo lectura.
+1. Admin genera un token de árbol compartido.
+2. Visitante abre la ruta pública.
+3. El árbol se muestra en modo lectura.
 
-## Decisiones Tecnicas Relevantes
+## Decisiones Técnicas Relevantes
 
-- FastAPI: API tipada y clara con validacion integrada.
+- FastAPI: API tipada y clara con validación integrada.
 - SQLAlchemy + Alembic: persistencia relacional y migraciones controladas.
-- React + Vite: desarrollo rapido y SPA moderna.
-- React Flow: visualizacion interactiva del arbol.
-- Colaboracion por token: menor friccion para familiares invitados.
+- React + Vite: desarrollo rápido y SPA moderna.
+- React Flow: visualización interactiva del árbol.
+- Colaboración por token: menor fricción para familiares invitados.
 - Preview principalmente en frontend: mejor respuesta interactiva en el flujo colaborativo.
-- Publicacion transaccional: evita escrituras parciales en el arbol final.
+- Publicación transaccional: evita escrituras parciales en el árbol final.
 
-## Riesgos Tecnicos Actuales
+### Política Visual Del Grafo
+
+El backend puede almacenar hasta dos progenitores por persona. Sin embargo, el grafo principal actual prioriza la descendencia desde fundadores.
+
+- La pareja visible del producto actual es la pareja fundadora, cuando existen dos fundadores.
+- Los progenitores externos posteriores a fundadores no se dibujan como nodos del canvas.
+- Si un hijo tiene un progenitor visible del núcleo descendiente y otro progenitor externo oculto, el hijo se muestra bajo el progenitor visible.
+- Las personas realmente sueltas siguen apareciendo como `Sin conectar`.
+- Los modos avanzados de segundo progenitor quedan disponibles vía API para una posible reactivación futura.
+
+## Riesgos Técnicos Actuales
 
 - Dependencia de Neon PostgreSQL puede introducir fallos de conectividad o sesiones SSL inestables en entornos locales.
-- El dominio genealogico esta simplificado y no cubre uniones complejas.
-- El crecimiento del arbol puede afectar legibilidad del PDF o del grafo completo.
+- El backend soporta progenitores secundarios, pero la UI principal los oculta por decisión de producto. Si se reactivan visualmente en el futuro, habrá que rediseñar la experiencia del canvas y los paneles.
+- El crecimiento del árbol puede afectar legibilidad del PDF o del grafo completo.

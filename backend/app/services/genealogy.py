@@ -152,12 +152,6 @@ def validate_progenitor_replacement(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Una persona fundadora no puede tener progenitores",
         )
-    if founder_ids and child_id not in founder_ids and not progenitor_ids:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Toda persona no fundadora debe tener al menos un progenitor",
-        )
-
     progenitors = [
         get_tree_person_or_404(tree.id, progenitor_id, db)
         for progenitor_id in progenitor_ids
@@ -219,6 +213,7 @@ def validate_tree_genealogy(tree: Tree, db: Session) -> None:
         for (person_id,) in db.query(Person.id).filter(Person.tree_id == tree.id).all()
     }
     parents_by_child, children_by_parent = build_genealogy_maps(tree.id, db)
+    descendant_ids = get_descendant_ids_for_founders(founder_ids, children_by_parent)
 
     for person_id in person_ids:
         parent_ids = parents_by_child.get(person_id, [])
@@ -232,10 +227,10 @@ def validate_tree_genealogy(tree: Tree, db: Session) -> None:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Una persona fundadora no puede tener progenitores",
             )
-        if founder_ids and person_id not in founder_ids and not parent_ids:
+        if person_id in descendant_ids and not parent_ids:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Toda persona no fundadora debe tener al menos un progenitor",
+                detail="Toda persona descendiente del núcleo fundador debe tener al menos un progenitor",
             )
 
     for person_id in person_ids:

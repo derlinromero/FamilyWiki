@@ -81,6 +81,9 @@ export const getTreePersons = (treeId) =>
 export const createPerson = (treeId, personData) =>
     api.post(`/trees/${treeId}/persons`, personData);
 
+export const createChildForPerson = (treeId, baseParentId, childData) =>
+    api.post(`/trees/${treeId}/persons/${baseParentId}/children`, childData);
+
 export const updatePerson = (treeId, personId, personData) =>
     api.put(`/trees/${treeId}/persons/${personId}`, personData);
 

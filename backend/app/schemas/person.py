@@ -1,11 +1,13 @@
 from pydantic import BaseModel
 from datetime import date, datetime
-from typing import Optional, List
+from typing import Literal, Optional, List
+
+Gender = Literal["male", "female"]
 
 class PersonCreate(BaseModel):
     """Datos para crear una persona"""
     name: str
-    gender: Optional[str] = None # 'male', 'female', 'other'
+    gender: Gender
     birth_date: Optional[date] = None
     photo_url: Optional[str] = None
     progenitor_ids: Optional[List[int]] = None
@@ -15,7 +17,7 @@ class PersonCreate(BaseModel):
 class PersonUpdate(BaseModel):
     """Datos para actualizar una persona"""
     name: Optional[str] = None
-    gender: Optional[str]= None
+    gender: Optional[Gender] = None
     birth_date: Optional[date] = None
     photo_url: Optional[str] = None
     progenitor_ids: Optional[List[int]] = None
@@ -27,7 +29,7 @@ class PersonResponse(BaseModel):
     id: int
     tree_id: int
     name: str
-    gender: Optional[str] = None
+    gender: Gender
     birth_date: Optional[date] = None
     photo_url: Optional[str] = None
     created_at: datetime
@@ -43,3 +45,31 @@ class PersonWithRelationships(PersonResponse):
 
     class Config:
         from_attributes = True
+
+
+class ChildPersonInput(BaseModel):
+    """Datos mínimos para crear un hijo desde una persona base."""
+    name: str
+    gender: Gender
+    birth_date: Optional[date] = None
+    photo_url: Optional[str] = None
+
+
+class InlineSecondParentInput(BaseModel):
+    """Datos mínimos para crear un segundo progenitor auxiliar dentro del flujo transaccional."""
+    name: str
+    gender: Gender
+    birth_date: Optional[date] = None
+    photo_url: Optional[str] = None
+
+
+class AddChildRequest(BaseModel):
+    child: ChildPersonInput
+    second_parent_mode: Literal["none", "existing", "create"] = "none"
+    second_parent_existing_id: Optional[int] = None
+    second_parent: Optional[InlineSecondParentInput] = None
+
+
+class AddChildResponse(BaseModel):
+    child: PersonWithRelationships
+    second_parent: Optional[PersonWithRelationships] = None

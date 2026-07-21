@@ -8,7 +8,14 @@ from app.models.user import User
 from app.models.tree import Tree
 from app.models.person import Person
 from app.models.relationship import Relationship
-from app.schemas.person import PersonCreate, PersonUpdate, PersonResponse, PersonWithRelationships
+from app.schemas.person import (
+    AddChildRequest,
+    AddChildResponse,
+    PersonCreate,
+    PersonUpdate,
+    PersonResponse,
+    PersonWithRelationships,
+)
 from app.services.genealogy import (
     build_genealogy_maps,
     get_tree_person_or_404,
@@ -103,6 +110,91 @@ def create_person(
         db.commit()
         db.refresh(new_person)
         return new_person
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/{base_parent_id}/children", response_model=AddChildResponse, status_code=status.HTTP_201_CREATED)
+def create_child_from_person(
+    tree_id: int,
+    base_parent_id: int,
+    child_data: AddChildRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    base_parent = get_tree_person_or_404(tree_id, base_parent_id, db)
+
+    try:
+        second_parent = None
+        second_parent_id = None
+
+        if child_data.second_parent_mode == "existing":
+            if child_data.second_parent_existing_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Selecciona el segundo progenitor existente",
+                )
+            second_parent = get_tree_person_or_404(tree_id, child_data.second_parent_existing_id, db)
+            second_parent_id = second_parent.id
+
+        if child_data.second_parent_mode == "create":
+            if child_data.second_parent is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Incluye los datos del segundo progenitor",
+                )
+            second_parent = Person(
+                tree_id=tree_id,
+                name=child_data.second_parent.name,
+                gender=child_data.second_parent.gender,
+                birth_date=child_data.second_parent.birth_date,
+                photo_url=child_data.second_parent.photo_url,
+            )
+            db.add(second_parent)
+            db.flush()
+            second_parent_id = second_parent.id
+
+        if child_data.second_parent_mode == "none":
+            if child_data.second_parent_existing_id is not None or child_data.second_parent is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="No envíes segundo progenitor cuando el modo es none",
+                )
+
+        progenitor_ids = [base_parent.id]
+        if second_parent_id is not None:
+            progenitor_ids.append(second_parent_id)
+
+        new_child = Person(
+            tree_id=tree_id,
+            name=child_data.child.name,
+            gender=child_data.child.gender,
+            birth_date=child_data.child.birth_date,
+            photo_url=child_data.child.photo_url,
+        )
+        db.add(new_child)
+        db.flush()
+
+        replace_progenitor_relationships(tree, new_child.id, progenitor_ids, db)
+        db.flush()
+        validate_tree_genealogy(tree, db)
+
+        db.commit()
+        db.refresh(new_child)
+        if second_parent is not None:
+            db.refresh(second_parent)
+
+        parents_by_child, children_by_parent = build_genealogy_maps(tree_id, db)
+        return AddChildResponse(
+            child=serialize_person_with_relationships(new_child, parents_by_child, children_by_parent),
+            second_parent=(
+                serialize_person_with_relationships(second_parent, parents_by_child, children_by_parent)
+                if second_parent is not None
+                else None
+            ),
+        )
     except Exception:
         db.rollback()
         raise

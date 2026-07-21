@@ -9,13 +9,13 @@ class Person(Base):
     id = Column(Integer, primary_key=True, index=True)
     tree_id = Column(Integer, ForeignKey("trees.id", ondelete="CASCADE"), nullable=False)
     name = Column(String, nullable=False)
-    gender = Column(String, nullable=True)
+    gender = Column(String, nullable=False)
     birth_date = Column(Date, nullable=True)
     photo_url = Column(String, nullable=True)
     created_at = Column(TIMESTAMP, server_default=func.now())
 
     __table_args__ = (
-        CheckConstraint("gender IN ('male', 'female', 'other')", name='ck_gender'),
+        CheckConstraint("gender IN ('male', 'female')", name='ck_gender'),
     )
 
     # Relaciones

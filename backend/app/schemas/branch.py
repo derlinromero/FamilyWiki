@@ -1,6 +1,9 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel
+
+Gender = Literal["male", "female"]
 
 
 class BranchLinkResponse(BaseModel):
@@ -24,7 +27,7 @@ class BranchPublicRootPerson(BaseModel):
 class BranchDraftPersonInput(BaseModel):
     local_key: str
     name: str
-    gender: str | None = None
+    gender: Gender
     birth_date: date | None = None
     photo_url: str | None = None
 

@@ -20,43 +20,92 @@ const comparePeople = (peopleById) => (firstId, secondId) => {
     return nameComparison || firstId - secondId;
 };
 
-export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () => {} }) => {
+export const buildFamilyGraph = ({
+    persons,
+    founderIds = [],
+    onPersonClick = () => {},
+    onAddChildClick = null,
+}) => {
     const peopleById = Object.fromEntries(persons.map((person) => [person.id, person]));
     const founderIdSet = new Set(founderIds);
-    const personIds = persons.map((person) => person.id);
     const sortPersonIds = comparePeople(peopleById);
     const childrenByParent = Object.fromEntries(persons.map((person) => [person.id, []]));
+
+    persons.forEach((person) => {
+        getProgenitorIds(person)
+            .filter((parentId) => peopleById[parentId])
+            .forEach((parentId) => {
+                childrenByParent[parentId].push(person.id);
+            });
+    });
+    Object.values(childrenByParent).forEach((childIds) => childIds.sort(sortPersonIds));
+
+    const descendantIds = new Set();
+    const reachableQueue = founderIds.filter((founderId) => peopleById[founderId]);
+    while (reachableQueue.length > 0) {
+        const currentId = reachableQueue.shift();
+        (childrenByParent[currentId] || []).forEach((childId) => {
+            if (!descendantIds.has(childId) && !founderIdSet.has(childId)) {
+                descendantIds.add(childId);
+                reachableQueue.push(childId);
+            }
+        });
+    }
+
+    const isFounderOrDescendant = (personId) => founderIdSet.has(personId) || descendantIds.has(personId);
+    const isExternalProgenitor = (personId) => (
+        founderIds.length > 0
+        && !isFounderOrDescendant(personId)
+        && (childrenByParent[personId] || []).some((childId) => descendantIds.has(childId))
+    );
+    const visiblePersonIds = new Set(
+        founderIds.length > 0
+            ? persons
+                .filter((person) => isFounderOrDescendant(person.id) || !isExternalProgenitor(person.id))
+                .map((person) => person.id)
+            : persons.map((person) => person.id)
+    );
+    const visiblePeopleById = Object.fromEntries(
+        persons
+            .filter((person) => visiblePersonIds.has(person.id))
+            .map((person) => [person.id, person])
+    );
+    const visiblePersonIdList = Object.keys(visiblePeopleById).map(Number).sort(sortPersonIds);
+    const visibleChildrenByParent = Object.fromEntries(visiblePersonIdList.map((personId) => [personId, []]));
     const familyGroups = {};
     const childFamilyKey = {};
 
-    persons.forEach((person) => {
-        const parentIds = getProgenitorIds(person).filter((parentId) => peopleById[parentId]);
-        parentIds.forEach((parentId) => {
-            if (!childrenByParent[parentId]) {
-                childrenByParent[parentId] = [];
-            }
-            childrenByParent[parentId].push(person.id);
+    visiblePersonIdList.forEach((personId) => {
+        const person = peopleById[personId];
+        const visibleParentIds = getProgenitorIds(person)
+            .filter((parentId) => visiblePersonIds.has(parentId))
+            .sort((a, b) => a - b);
+
+        visibleParentIds.forEach((parentId) => {
+            visibleChildrenByParent[parentId].push(personId);
         });
 
-        if (parentIds.length > 0) {
-            const familyKey = getFamilyKey(parentIds);
+        if (visibleParentIds.length > 0) {
+            const familyKey = getFamilyKey(visibleParentIds);
             if (!familyGroups[familyKey]) {
                 familyGroups[familyKey] = {
                     key: familyKey,
-                    parentIds: [...parentIds].sort((a, b) => a - b),
+                    parentIds: visibleParentIds,
                     childIds: [],
                 };
             }
-            familyGroups[familyKey].childIds.push(person.id);
-            childFamilyKey[person.id] = familyKey;
+            familyGroups[familyKey].childIds.push(personId);
+            childFamilyKey[personId] = familyKey;
         }
     });
 
     Object.values(familyGroups).forEach((familyGroup) => {
         familyGroup.childIds.sort(sortPersonIds);
     });
-    Object.values(childrenByParent).forEach((childIds) => childIds.sort(sortPersonIds));
+    Object.values(visibleChildrenByParent).forEach((childIds) => childIds.sort(sortPersonIds));
 
+    const declaredFounderIds = founderIds.filter((founderId) => visiblePeopleById[founderId]);
+    const hasFounderPair = declaredFounderIds.length === 2;
     const familyKeysByParent = {};
     Object.values(familyGroups).forEach((familyGroup) => {
         familyGroup.parentIds.forEach((parentId) => {
@@ -66,11 +115,18 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
             familyKeysByParent[parentId].push(familyGroup.key);
         });
     });
-    Object.values(familyKeysByParent).forEach((familyKeys) => {
+    Object.entries(familyKeysByParent).forEach(([parentIdValue, familyKeys]) => {
+        const parentId = Number(parentIdValue);
         familyKeys.sort((firstKey, secondKey) => {
-            const firstOtherParent = familyGroups[firstKey].parentIds.find((parentId) => !familyGroups[secondKey].parentIds.includes(parentId));
-            const secondOtherParent = familyGroups[secondKey].parentIds.find((parentId) => !familyGroups[firstKey].parentIds.includes(parentId));
-            return sortPersonIds(firstOtherParent || familyGroups[firstKey].parentIds[0], secondOtherParent || familyGroups[secondKey].parentIds[0]);
+            const firstGroup = familyGroups[firstKey];
+            const secondGroup = familyGroups[secondKey];
+            if (firstGroup.parentIds.length !== secondGroup.parentIds.length) {
+                return firstGroup.parentIds.length - secondGroup.parentIds.length;
+            }
+
+            const firstOtherParent = firstGroup.parentIds.find((id) => id !== parentId) || parentId;
+            const secondOtherParent = secondGroup.parentIds.find((id) => id !== parentId) || parentId;
+            return sortPersonIds(firstOtherParent, secondOtherParent);
         });
     });
 
@@ -78,7 +134,9 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
     const familyWidthMemo = {};
 
     const getPersonChildFamilyKeys = (personId) => (
-        (familyKeysByParent[personId] || []).filter((familyKey) => childFamilyKey[personId] !== familyKey)
+        hasFounderPair && founderIdSet.has(personId)
+            ? []
+            : (familyKeysByParent[personId] || []).filter((familyKey) => childFamilyKey[personId] !== familyKey)
     );
 
     const getPersonSubtreeWidth = (personId, visited = new Set()) => {
@@ -110,18 +168,11 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
         const parentsWidth = familyGroup.parentIds.length === 2
             ? (CARD_WIDTH * 2) + COUPLE_GAP
             : CARD_WIDTH;
-        const childIds = familyGroup.childIds;
-
-        if (childIds.length === 0) {
-            familyWidthMemo[familyKey] = parentsWidth;
-            return familyWidthMemo[familyKey];
-        }
-
-        const childrenWidth = childIds.reduce((total, childId, index) => (
+        const childrenWidth = familyGroup.childIds.reduce((total, childId, index) => (
             total + getPersonSubtreeWidth(childId, visited) + (index > 0 ? CARD_GAP : 0)
         ), 0);
 
-        familyWidthMemo[familyKey] = Math.max(parentsWidth, childrenWidth);
+        familyWidthMemo[familyKey] = Math.max(parentsWidth, childrenWidth || CARD_WIDTH);
         return familyWidthMemo[familyKey];
     };
 
@@ -131,7 +182,7 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
     const positionedFamilies = new Set();
 
     const placePerson = (personId, centerX, generation) => {
-        if (!peopleById[personId]) return;
+        if (!visiblePeopleById[personId]) return;
         if (!positionedPeople.has(personId)) {
             positionByPersonId[personId] = {
                 x: centerX - CARD_WIDTH / 2,
@@ -166,27 +217,42 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
         }
 
         if (parentIds.length === 2) {
-            const [firstParentId, secondParentId] = parentIds.sort(sortPersonIds);
-            const leftCenter = centerX - (CARD_WIDTH + COUPLE_GAP) / 2;
-            const rightCenter = centerX + (CARD_WIDTH + COUPLE_GAP) / 2;
+            const sortedParentIds = [...parentIds].sort(sortPersonIds);
+            const alreadyPositionedParentId = sortedParentIds.find((parentId) => positionedPeople.has(parentId));
+            let firstParentId = sortedParentIds[0];
+            let secondParentId = sortedParentIds[1];
+            let leftCenter = centerX - (CARD_WIDTH + COUPLE_GAP) / 2;
+            let rightCenter = centerX + (CARD_WIDTH + COUPLE_GAP) / 2;
+            let unionCenterX = centerX;
+
+            if (alreadyPositionedParentId) {
+                const otherParentId = sortedParentIds.find((parentId) => parentId !== alreadyPositionedParentId);
+                const anchorPosition = positionByPersonId[alreadyPositionedParentId];
+                const anchorCenter = anchorPosition.x + CARD_WIDTH / 2;
+                const direction = centerX < anchorCenter ? -1 : 1;
+                const otherCenter = anchorCenter + direction * (CARD_WIDTH + COUPLE_GAP);
+
+                firstParentId = direction < 0 ? otherParentId : alreadyPositionedParentId;
+                secondParentId = direction < 0 ? alreadyPositionedParentId : otherParentId;
+                leftCenter = Math.min(anchorCenter, otherCenter);
+                rightCenter = Math.max(anchorCenter, otherCenter);
+                unionCenterX = (anchorCenter + otherCenter) / 2;
+            }
 
             placePerson(firstParentId, leftCenter, parentGeneration);
             placePerson(secondParentId, rightCenter, parentGeneration);
             unionCenterByKey[familyKey] = {
-                x: centerX,
+                x: unionCenterX,
                 y: (parentGeneration + 1) * VERTICAL_SPACING - 78,
             };
         }
 
-        const childIds = familyGroup.childIds;
-        if (childIds.length === 0) return;
-
-        const totalChildrenWidth = childIds.reduce((total, childId, index) => (
+        const totalChildrenWidth = familyGroup.childIds.reduce((total, childId, index) => (
             total + getPersonSubtreeWidth(childId) + (index > 0 ? CARD_GAP : 0)
         ), 0);
         let cursorX = centerX - totalChildrenWidth / 2;
 
-        childIds.forEach((childId) => {
+        familyGroup.childIds.forEach((childId) => {
             const childWidth = getPersonSubtreeWidth(childId);
             placePerson(childId, cursorX + childWidth / 2, parentGeneration + 1);
             cursorX += childWidth + CARD_GAP;
@@ -194,7 +260,6 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
     };
 
     const rootUnits = [];
-    const declaredFounderIds = founderIds.filter((founderId) => peopleById[founderId]);
     if (declaredFounderIds.length === 2) {
         const founderFamilyKey = getFamilyKey(declaredFounderIds);
         if (!familyGroups[founderFamilyKey]) {
@@ -205,14 +270,21 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
             };
         }
         rootUnits.push({ type: 'family', key: founderFamilyKey });
+
+        Object.values(familyGroups)
+            .filter((familyGroup) => (
+                familyGroup.parentIds.length === 1
+                && founderIdSet.has(familyGroup.parentIds[0])
+            ))
+            .sort((firstGroup, secondGroup) => sortPersonIds(firstGroup.parentIds[0], secondGroup.parentIds[0]))
+            .forEach((familyGroup) => rootUnits.push({ type: 'family', key: familyGroup.key }));
     } else if (declaredFounderIds.length === 1) {
         rootUnits.push({ type: 'person', id: declaredFounderIds[0] });
     }
 
     if (rootUnits.length === 0) {
-        personIds
-            .filter((personId) => getProgenitorIds(peopleById[personId]).length === 0)
-            .sort(sortPersonIds)
+        visiblePersonIdList
+            .filter((personId) => getProgenitorIds(peopleById[personId]).filter((parentId) => visiblePersonIds.has(parentId)).length === 0)
             .forEach((personId) => rootUnits.push({ type: 'person', id: personId }));
     }
 
@@ -236,7 +308,7 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
         rootCursorX += rootWidth + FAMILY_GAP;
     });
 
-    const unpositionedPeople = personIds
+    const unpositionedPeople = visiblePersonIdList
         .filter((personId) => !positionedPeople.has(personId))
         .sort(sortPersonIds);
     if (unpositionedPeople.length > 0) {
@@ -257,38 +329,48 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
         });
     }
 
-    const nodes = persons.map((person) => ({
-        id: person.id.toString(),
-        type: 'person',
-        position: positionByPersonId[person.id] || { x: 0, y: 0 },
-        data: {
-            label: person.name,
-            gender: person.gender,
-            birth_date: person.birth_date,
-            photo_url: person.photo_url,
-            isFounder: founderIdSet.has(person.id),
-            progenitorCount: getProgenitorIds(person).length,
-            childrenCount: (childrenByParent[person.id] || []).length,
-            onClick: () => onPersonClick(person),
-        },
-        draggable: false,
-        connectable: false,
-    }));
+    const nodes = visiblePersonIdList.map((personId) => {
+        const person = peopleById[personId];
+        return {
+            id: person.id.toString(),
+            type: 'person',
+            position: positionByPersonId[person.id] || { x: 0, y: 0 },
+            data: {
+                label: person.name,
+                gender: person.gender,
+                birth_date: person.birth_date,
+                photo_url: person.photo_url,
+                isFounder: founderIdSet.has(person.id),
+                isDisconnected: founderIds.length > 0
+                    && !founderIdSet.has(person.id)
+                    && !descendantIds.has(person.id),
+                progenitorCount: getProgenitorIds(person).filter((parentId) => visiblePersonIds.has(parentId)).length,
+                childrenCount: (visibleChildrenByParent[person.id] || []).length,
+                onClick: () => onPersonClick(person),
+                onAddChild: onAddChildClick ? () => onAddChildClick(person) : null,
+            },
+            draggable: false,
+            connectable: false,
+        };
+    });
     const unionNodesByKey = {};
     const edges = [];
 
-    persons.forEach((person) => {
-        const parentIds = getProgenitorIds(person).filter((parentId) => peopleById[parentId]);
+    Object.values(familyGroups).forEach((familyGroup) => {
+        const parentIds = familyGroup.parentIds.filter((parentId) => positionByPersonId[parentId]);
+        const childIds = familyGroup.childIds.filter((childId) => positionByPersonId[childId]);
 
         if (parentIds.length === 1) {
-            edges.push({
-                id: `edge-${parentIds[0]}-${person.id}`,
-                source: parentIds[0].toString(),
-                target: person.id.toString(),
-                sourceHandle: 'children',
-                targetHandle: 'parents',
-                type: 'genealogy',
-                style: { stroke: '#94a3b8', strokeWidth: 2 },
+            childIds.forEach((childId) => {
+                edges.push({
+                    id: `edge-${parentIds[0]}-${childId}`,
+                    source: parentIds[0].toString(),
+                    target: childId.toString(),
+                    sourceHandle: 'children',
+                    targetHandle: 'parents',
+                    type: 'genealogy',
+                    style: { stroke: '#94a3b8', strokeWidth: 2 },
+                });
             });
             return;
         }
@@ -299,7 +381,7 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
 
             if (!unionNodesByKey[unionKey]) {
                 const parentPositions = parentIds.map((parentId) => positionByPersonId[parentId]).filter(Boolean);
-                const childPosition = positionByPersonId[person.id];
+                const childPosition = positionByPersonId[childIds[0]];
                 const averageParentX = parentPositions.length > 0
                     ? parentPositions.reduce((sum, position) => sum + position.x + CARD_WIDTH / 2, 0) / parentPositions.length
                     : childPosition.x + CARD_WIDTH / 2;
@@ -336,15 +418,17 @@ export const buildFamilyGraph = ({ persons, founderIds = [], onPersonClick = () 
                 });
             }
 
-            edges.push({
-                id: `edge-${unionId}-${person.id}`,
-                source: unionId,
-                target: person.id.toString(),
-                sourceHandle: 'children',
-                targetHandle: 'parents',
-                type: 'genealogy',
-                data: { role: 'family-child' },
-                style: { stroke: '#64748b', strokeWidth: 2 },
+            childIds.forEach((childId) => {
+                edges.push({
+                    id: `edge-${unionId}-${childId}`,
+                    source: unionId,
+                    target: childId.toString(),
+                    sourceHandle: 'children',
+                    targetHandle: 'parents',
+                    type: 'genealogy',
+                    data: { role: 'family-child' },
+                    style: { stroke: '#64748b', strokeWidth: 2 },
+                });
             });
         }
     });

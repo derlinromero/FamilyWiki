@@ -25,6 +25,12 @@ function renderBranchPage(token = 'token-123') {
     );
 }
 
+function selectNewChildGender(value = 'female') {
+    fireEvent.change(screen.getByLabelText('Género del hijo'), {
+        target: { value },
+    });
+}
+
 describe('BranchPage phase 5', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -80,7 +86,7 @@ describe('BranchPage phase 5', () => {
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
                 draft: {
-                    persons: [{ local_key: 'generated-key', name: 'Ana Pérez' }],
+                    persons: [{ local_key: 'generated-key', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'generated-key' }],
                 },
             },
@@ -92,6 +98,7 @@ describe('BranchPage phase 5', () => {
 
         const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
         fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         expect(await screen.findByText('Tienes cambios sin guardar.')).toBeInTheDocument();
@@ -101,7 +108,7 @@ describe('BranchPage phase 5', () => {
 
         await waitFor(() => {
             expect(apiMocks.saveBranchDraft).toHaveBeenCalledWith('token-save', {
-                persons: [{ local_key: 'generated-key', name: 'Ana Pérez' }],
+                persons: [{ local_key: 'generated-key', name: 'Ana Pérez', gender: 'female' }],
                 relationships: [{ parent_key: null, child_key: 'generated-key' }],
             });
         });
@@ -119,8 +126,8 @@ describe('BranchPage phase 5', () => {
                 root_person: { id: 2, name: 'Carlos Pérez' },
                 draft: {
                     persons: [
-                        { local_key: 'child-1', name: 'Ana Pérez' },
-                        { local_key: 'grandchild-1', name: 'Luis Pérez' },
+                        { local_key: 'child-1', name: 'Ana Pérez', gender: 'female' },
+                        { local_key: 'grandchild-1', name: 'Luis Pérez', gender: 'male' },
                     ],
                     relationships: [
                         { parent_key: null, child_key: 'child-1' },
@@ -174,11 +181,13 @@ describe('BranchPage phase 5', () => {
 
         const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
         fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         fireEvent.change(screen.getByPlaceholderText('Nombre de hijo/a de Carlos Pérez'), {
             target: { value: 'Ana Pérez' },
         });
+        selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         expect(await screen.findByText('No se permiten nombres duplicados bajo el mismo padre.')).toBeInTheDocument();
@@ -213,7 +222,7 @@ describe('BranchPage phase 5', () => {
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
                 draft: {
-                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
                 },
             },
@@ -225,7 +234,7 @@ describe('BranchPage phase 5', () => {
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
                 draft: {
-                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
                 },
             },
@@ -266,6 +275,7 @@ describe('BranchPage phase 5', () => {
         fireEvent.change(screen.getByPlaceholderText('Nombre de hijo/a de Carlos Pérez'), {
             target: { value: 'Ana Pérez' },
         });
+        selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         expect(screen.getByRole('button', { name: 'Publicar rama' })).toBeDisabled();
@@ -289,7 +299,7 @@ describe('BranchPage phase 5', () => {
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
                 draft: {
-                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
                 },
             },
@@ -302,6 +312,7 @@ describe('BranchPage phase 5', () => {
         const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
         vi.useFakeTimers();
         fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         expect(screen.getByText('Tienes cambios sin guardar.')).toBeInTheDocument();
@@ -313,7 +324,7 @@ describe('BranchPage phase 5', () => {
 
         await waitFor(() => {
             expect(apiMocks.saveBranchDraft).toHaveBeenCalledWith('token-autosave', {
-                persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                 relationships: [{ parent_key: null, child_key: 'child-1' }],
             });
         });
@@ -332,7 +343,7 @@ describe('BranchPage phase 5', () => {
                 tree_name: 'Árbol QA',
                 root_person: { id: 2, name: 'Carlos Pérez' },
                 draft: {
-                    persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                    persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                     relationships: [{ parent_key: null, child_key: 'child-1' }],
                 },
             },
@@ -369,7 +380,7 @@ describe('BranchPage phase 5', () => {
                     tree_name: 'Árbol QA',
                     root_person: { id: 2, name: 'Carlos Pérez' },
                     draft: {
-                        persons: [{ local_key: 'child-1', name: 'Ana Pérez' }],
+                        persons: [{ local_key: 'child-1', name: 'Ana Pérez', gender: 'female' }],
                         relationships: [{ parent_key: null, child_key: 'child-1' }],
                     },
                 },
@@ -382,6 +393,7 @@ describe('BranchPage phase 5', () => {
         const input = await screen.findByPlaceholderText('Nombre de hijo/a de Carlos Pérez');
         vi.useFakeTimers();
         fireEvent.change(input, { target: { value: 'Ana Pérez' } });
+        selectNewChildGender('female');
         fireEvent.click(screen.getByRole('button', { name: 'Agregar hijo' }));
 
         await act(async () => {

@@ -140,6 +140,7 @@ const BranchPage = () => {
     const [interviewState, setInterviewState] = useState(getInitialInterviewState({ persons: [] }));
     const [selectedParent, setSelectedParent] = useState('__ROOT__');
     const [newChildName, setNewChildName] = useState('');
+    const [newChildGender, setNewChildGender] = useState('');
     const [editingKey, setEditingKey] = useState(null);
     const [editingName, setEditingName] = useState('');
     const [loading, setLoading] = useState(true);
@@ -342,6 +343,10 @@ const BranchPage = () => {
             setError('Escribe un nombre válido antes de agregar un hijo.');
             return;
         }
+        if (!newChildGender) {
+            setError('Selecciona el género antes de agregar un hijo.');
+            return;
+        }
 
         const parentKey = selectedParent === '__ROOT__' ? null : selectedParent;
         const siblingNames = draft.relationships
@@ -356,7 +361,7 @@ const BranchPage = () => {
 
         const newKey = createLocalKey();
         updateDraft((currentDraft) => ({
-            persons: [...currentDraft.persons, { local_key: newKey, name: normalizedName }],
+            persons: [...currentDraft.persons, { local_key: newKey, name: normalizedName, gender: newChildGender }],
             relationships: [...currentDraft.relationships, { parent_key: parentKey, child_key: newKey }],
         }));
         setInterviewState((currentState) => ({
@@ -366,6 +371,7 @@ const BranchPage = () => {
                 : [...currentState.pendingParentKeys, newKey],
         }));
         setNewChildName('');
+        setNewChildGender('');
     };
 
     const handleSaveDraft = async () => {
@@ -679,7 +685,7 @@ const BranchPage = () => {
                                 <p className="text-xl font-semibold">{currentParentName}</p>
                             </div>
 
-                            <div className="mt-5 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+                            <div className="mt-5 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_auto]">
                                 <input
                                     value={newChildName}
                                     onChange={(event) => setNewChildName(event.target.value)}
@@ -687,6 +693,17 @@ const BranchPage = () => {
                                     disabled={isReadOnly}
                                     className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
                                 />
+                                <select
+                                    value={newChildGender}
+                                    onChange={(event) => setNewChildGender(event.target.value)}
+                                    disabled={isReadOnly}
+                                    aria-label="Género del hijo"
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
+                                >
+                                    <option value="">Género</option>
+                                    <option value="male">Masculino</option>
+                                    <option value="female">Femenino</option>
+                                </select>
                                 <button
                                     onClick={handleAddChild}
                                     disabled={isReadOnly}
