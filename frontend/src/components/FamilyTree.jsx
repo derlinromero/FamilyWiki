@@ -23,6 +23,7 @@ import { toPng } from 'html-to-image';
 import jsPDF from 'jspdf';
 import '@xyflow/react/dist/style.css';
 import { buildFamilyGraph } from './familyGraph';
+import { formatCompactBirthDate } from '../utils/dates';
 
 const getGenderStyles = (gender) => {
     switch (gender) {
@@ -114,7 +115,7 @@ const PersonNode = ({ data }) => {
                     </span>
                 )}
                 {data.birth_date && (
-                    <div className="text-xs text-gray-600">{data.birth_date}</div>
+                    <div className="text-xs text-gray-600">{formatCompactBirthDate(data.birth_date)}</div>
                 )}
                 {data.childrenCount > 0 && (
                     <div className="text-xs text-gray-600">

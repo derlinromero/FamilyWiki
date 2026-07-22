@@ -16,10 +16,12 @@ import {
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
 import ShareModal from '../components/ShareModal';
+import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
 
 const emptyPersonForm = {
     name: '',
     gender: '',
+    birth_date: '',
     progenitor_1_id: '',
     progenitor_2_id: '',
 };
@@ -28,6 +30,7 @@ const emptyChildForm = {
     child: {
         name: '',
         gender: '',
+        birth_date: '',
     },
 };
 
@@ -232,6 +235,12 @@ const TreePage = () => {
             newErrors.gender = 'El género es requerido';
         }
 
+        if (!formData.birth_date) {
+            newErrors.birth_date = 'La fecha de nacimiento es requerida';
+        } else if (isFutureIsoDate(formData.birth_date)) {
+            newErrors.birth_date = 'La fecha de nacimiento no puede estar en el futuro';
+        }
+
         if (progenitorIds.length !== new Set(progenitorIds).size) {
             newErrors.progenitors = 'No puedes elegir la misma persona dos veces';
         }
@@ -278,6 +287,12 @@ const TreePage = () => {
             newErrors.childGender = 'El género del hijo es requerido';
         }
 
+        if (!child.birth_date) {
+            newErrors.childBirthDate = 'La fecha de nacimiento es requerida';
+        } else if (isFutureIsoDate(child.birth_date)) {
+            newErrors.childBirthDate = 'La fecha de nacimiento no puede estar en el futuro';
+        }
+
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
@@ -322,6 +337,7 @@ const TreePage = () => {
             await createPerson(treeId, {
                 name: formData.name.trim(),
                 gender: formData.gender,
+                birth_date: formData.birth_date,
                 progenitor_ids: buildProgenitorIdsFromForm(),
             });
             await loadTreeData();
@@ -340,6 +356,7 @@ const TreePage = () => {
         setFormData({
             name: person.name,
             gender: person.gender || '',
+            birth_date: person.birth_date || '',
             progenitor_1_id: progenitorIds[0] ? String(progenitorIds[0]) : '',
             progenitor_2_id: progenitorIds[1] ? String(progenitorIds[1]) : '',
         });
@@ -356,6 +373,7 @@ const TreePage = () => {
             await updatePerson(treeId, selectedPerson.id, {
                 name: formData.name.trim(),
                 gender: formData.gender,
+                birth_date: formData.birth_date,
             });
             await loadTreeData();
             setShowEditModal(false);
@@ -400,6 +418,7 @@ const TreePage = () => {
             child: {
                 name: 'childName',
                 gender: 'childGender',
+                birth_date: 'childBirthDate',
             },
         };
         setChildFormData((prev) => ({
@@ -426,6 +445,7 @@ const TreePage = () => {
                 child: {
                     name: childFormData.child.name.trim(),
                     gender: childFormData.child.gender,
+                    birth_date: childFormData.child.birth_date,
                 },
                 second_parent_mode: shouldUseFounderPair ? 'existing' : 'none',
             };
@@ -1009,6 +1029,27 @@ const TreePage = () => {
                                     {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
                                 </div>
 
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Fecha de nacimiento <span className="text-red-500">*</span>
+                                    </label>
+                                    <input
+                                        type="date"
+                                        name="birth_date"
+                                        aria-label="Fecha de nacimiento"
+                                        value={formData.birth_date}
+                                        max={getTodayIsoDate()}
+                                        onChange={handleInputChange}
+                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                            errors.birth_date ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                        }`}
+                                    />
+                                    {formData.birth_date && !errors.birth_date && (
+                                        <p className="text-gray-500 text-sm mt-1">{formatLongBirthDate(formData.birth_date)}</p>
+                                    )}
+                                    {errors.birth_date && <p className="text-red-500 text-sm mt-1">{errors.birth_date}</p>}
+                                </div>
+
                                 {renderProgenitorFields(false)}
 
                                 {errors.submit && (
@@ -1115,6 +1156,27 @@ const TreePage = () => {
                                         <option value="female">Femenino</option>
                                     </select>
                                     {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Fecha de nacimiento <span className="text-red-500">*</span>
+                                    </label>
+                                    <input
+                                        type="date"
+                                        name="birth_date"
+                                        aria-label="Fecha de nacimiento"
+                                        value={formData.birth_date}
+                                        max={getTodayIsoDate()}
+                                        onChange={handleInputChange}
+                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                            errors.birth_date ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                        }`}
+                                    />
+                                    {formData.birth_date && !errors.birth_date && (
+                                        <p className="text-gray-500 text-sm mt-1">{formatLongBirthDate(formData.birth_date)}</p>
+                                    )}
+                                    {errors.birth_date && <p className="text-red-500 text-sm mt-1">{errors.birth_date}</p>}
                                 </div>
 
                                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
@@ -1224,6 +1286,26 @@ const TreePage = () => {
                                             <option value="female">Femenino</option>
                                         </select>
                                         {errors.childGender && <p className="text-red-500 text-sm mt-1">{errors.childGender}</p>}
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                                            Fecha de nacimiento <span className="text-red-500">*</span>
+                                        </label>
+                                        <input
+                                            type="date"
+                                            aria-label="Fecha de nacimiento del hijo"
+                                            value={childFormData.child.birth_date}
+                                            max={getTodayIsoDate()}
+                                            onChange={(e) => handleChildInputChange('child', 'birth_date', e.target.value)}
+                                            className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                errors.childBirthDate ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                            }`}
+                                        />
+                                        {childFormData.child.birth_date && !errors.childBirthDate && (
+                                            <p className="text-gray-500 text-sm mt-1">{formatLongBirthDate(childFormData.child.birth_date)}</p>
+                                        )}
+                                        {errors.childBirthDate && <p className="text-red-500 text-sm mt-1">{errors.childBirthDate}</p>}
                                     </div>
                                 </div>
 

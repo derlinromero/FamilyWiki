@@ -1,5 +1,6 @@
 import secrets
 from collections import defaultdict, deque
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
@@ -31,6 +32,23 @@ router = APIRouter(tags=["Branches"])
 
 EDITABLE_BRANCH_STATUSES = {"draft"}
 READ_ONLY_BRANCH_STATUSES = {"published", "locked"}
+
+
+def _validate_optional_birth_date(birth_date: date | None) -> None:
+    if birth_date is not None and birth_date > date.today():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="La fecha de nacimiento no puede estar en el futuro",
+        )
+
+
+def _validate_required_birth_date(birth_date: date | None) -> None:
+    if birth_date is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="La fecha de nacimiento es requerida",
+        )
+    _validate_optional_birth_date(birth_date)
 
 
 def _serialize_branch_link(branch_link: BranchLink, root_person_name: str) -> BranchLinkResponse:
@@ -205,6 +223,7 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload, root_person: Per
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"local_key duplicado en borrador: {person.local_key}",
             )
+        _validate_optional_birth_date(person.birth_date)
         person_by_key[person.local_key] = person
         normalized_name_by_key[person.local_key] = normalized_name.lower()
 
@@ -307,6 +326,8 @@ def _validate_branch_publishable(branch_link: BranchLink, payload: BranchDraftPa
             detail="La persona raíz de esta rama ya no existe",
         )
     _validate_branch_draft_payload(payload, root_person)
+    for person in payload.persons:
+        _validate_required_birth_date(person.birth_date)
 
     existing_children = (
         db.query(Relationship)
@@ -449,11 +470,16 @@ def unlock_branch_link(
 
 
 _BRANCH_PERSON_V2_FIELD_EXCLUDE = {
-    "draft": {"persons": {"__all__": {"birth_date", "photo_url"}}}
+    "draft": {"persons": {"__all__": {"photo_url"}}},
+    "root_person": {"photo_url"},
 }
 
 
-@router.get("/branches/{token}", response_model=BranchPublicResponse, response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE)
+@router.get(
+    "/branches/{token}",
+    response_model=BranchPublicResponse,
+    response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE,
+)
 def get_branch_by_token(
     token: str,
     db: Session = Depends(get_db),
@@ -472,12 +498,22 @@ def get_branch_by_token(
         token=branch_link.token,
         status=branch_link.status,
         tree_name=tree.name,
-        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name, gender=root_person.gender),
+        root_person=BranchPublicRootPerson(
+            id=root_person.id,
+            name=root_person.name,
+            gender=root_person.gender,
+            birth_date=root_person.birth_date,
+            photo_url=root_person.photo_url,
+        ),
         draft=_serialize_branch_draft(branch_link),
     )
 
 
-@router.put("/branches/{token}/draft", response_model=BranchPublicResponse, response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE)
+@router.put(
+    "/branches/{token}/draft",
+    response_model=BranchPublicResponse,
+    response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE,
+)
 def save_branch_draft(
     token: str,
     payload: BranchDraftPayload,
@@ -540,7 +576,13 @@ def save_branch_draft(
         token=refreshed_branch.token,
         status=refreshed_branch.status,
         tree_name=tree.name,
-        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name, gender=root_person.gender),
+        root_person=BranchPublicRootPerson(
+            id=root_person.id,
+            name=root_person.name,
+            gender=root_person.gender,
+            birth_date=root_person.birth_date,
+            photo_url=root_person.photo_url,
+        ),
         draft=_serialize_branch_draft(refreshed_branch),
     )
 
@@ -563,7 +605,11 @@ def get_branch_preview(
     return _build_preview(root_person.name, payload)
 
 
-@router.post("/branches/{token}/publish", response_model=BranchPublicResponse, response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE)
+@router.post(
+    "/branches/{token}/publish",
+    response_model=BranchPublicResponse,
+    response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE,
+)
 def publish_branch(
     token: str,
     db: Session = Depends(get_db),
@@ -635,6 +681,12 @@ def publish_branch(
         token=refreshed_branch.token,
         status=refreshed_branch.status,
         tree_name=tree.name,
-        root_person=BranchPublicRootPerson(id=root_person.id, name=root_person.name, gender=root_person.gender),
+        root_person=BranchPublicRootPerson(
+            id=root_person.id,
+            name=root_person.name,
+            gender=root_person.gender,
+            birth_date=root_person.birth_date,
+            photo_url=root_person.photo_url,
+        ),
         draft=_serialize_branch_draft(refreshed_branch),
     )

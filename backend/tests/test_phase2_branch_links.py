@@ -64,6 +64,7 @@ class Phase2BranchLinksTests(unittest.TestCase):
         payload = {
             "name": name,
             "gender": gender,
+            "birth_date": "1980-01-01",
             "parent_id": parent_id,
             "children_ids": children_ids or [],
         }
@@ -110,7 +111,12 @@ class Phase2BranchLinksTests(unittest.TestCase):
                 "token": second_payload["token"],
                 "status": "draft",
                 "tree_name": "Tree Test",
-                "root_person": {"id": child["id"], "name": "Hijo", "gender": "male"},
+                "root_person": {
+                    "id": child["id"],
+                    "name": "Hijo",
+                    "gender": "male",
+                    "birth_date": "1980-01-01",
+                },
                 "draft": {"persons": [], "relationships": []},
             },
         )

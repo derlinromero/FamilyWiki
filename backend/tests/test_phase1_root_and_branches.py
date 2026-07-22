@@ -65,6 +65,7 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         payload = {
             "name": name,
             "gender": gender,
+            "birth_date": "1980-01-01",
             "children_ids": children_ids or [],
         }
         if progenitor_ids is not None:

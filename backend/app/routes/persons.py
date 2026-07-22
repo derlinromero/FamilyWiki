@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
+from datetime import date
 
 from database import get_db
 from app.utils.auth import get_current_user
@@ -26,6 +27,27 @@ from app.services.genealogy import (
 )
 
 router = APIRouter(prefix="/trees/{tree_id}/persons", tags=["Persons"])
+
+
+def validate_required_birth_date(birth_date: date | None) -> None:
+    if birth_date is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="La fecha de nacimiento es requerida",
+        )
+    if birth_date > date.today():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="La fecha de nacimiento no puede estar en el futuro",
+        )
+
+
+def validate_optional_birth_date(birth_date: date | None) -> None:
+    if birth_date is not None and birth_date > date.today():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="La fecha de nacimiento no puede estar en el futuro",
+        )
 
 
 def verify_tree_owner(tree_id: int, user_id: int, db: Session):
@@ -85,6 +107,7 @@ def create_person(
     db: Session = Depends(get_db)
 ):
     tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    validate_required_birth_date(person_data.birth_date)
 
     try:
         new_person = Person(
@@ -125,6 +148,7 @@ def create_child_from_person(
 ):
     tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
     base_parent = get_tree_person_or_404(tree_id, base_parent_id, db)
+    validate_required_birth_date(child_data.child.birth_date)
 
     try:
         second_parent = None
@@ -145,6 +169,7 @@ def create_child_from_person(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Incluye los datos del segundo progenitor",
                 )
+            validate_required_birth_date(child_data.second_parent.birth_date)
             second_parent = Person(
                 tree_id=tree_id,
                 name=child_data.second_parent.name,
@@ -210,6 +235,8 @@ def update_person(
 ):
     tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
     person = get_tree_person_or_404(tree_id, person_id, db)
+    next_birth_date = person_data.birth_date if person_data.birth_date is not None else person.birth_date
+    validate_required_birth_date(next_birth_date)
 
     try:
         if person_data.name is not None:
@@ -217,6 +244,7 @@ def update_person(
         if person_data.gender is not None:
             person.gender = person_data.gender # type: ignore
         if person_data.birth_date is not None:
+            validate_optional_birth_date(person_data.birth_date)
             person.birth_date = person_data.birth_date # type: ignore
         if person_data.photo_url is not None:
             person.photo_url = person_data.photo_url # type: ignore

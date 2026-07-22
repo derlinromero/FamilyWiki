@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import FamilyTree from '../components/FamilyTree';
 import { getPublicBranch, publishBranch, saveBranchDraft } from '../services/api';
 import { buildDraftFamilyTreePreview, buildDraftGraph } from './branchDraftPreview';
+import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
 
 const branchRequestCache = new Map();
 const AUTOSAVE_DELAY_MS = 1000;
@@ -105,6 +106,9 @@ function collectDraftValidationIssues(rootPerson, draft) {
     });
 
     draft.persons.forEach((person) => {
+        if (person.birth_date && isFutureIsoDate(person.birth_date)) {
+            issues.push(`${person.name} tiene una fecha de nacimiento futura.`);
+        }
         const parents = parentsByChild.get(person.local_key) || [];
         if (parents.length < 1) {
             issues.push(`${person.name} debe tener al menos un progenitor dentro de la rama.`);
@@ -131,6 +135,18 @@ function collectDraftValidationIssues(rootPerson, draft) {
     draft.persons.forEach((person) => {
         if (!reachable.has(person.local_key)) {
             issues.push(`${person.name} no está conectado a la raíz de la rama.`);
+        }
+    });
+
+    return Array.from(new Set(issues));
+}
+
+function collectDraftPublishIssues(draft) {
+    const issues = [];
+
+    draft.persons.forEach((person) => {
+        if (!person.birth_date) {
+            issues.push(`${person.name} debe tener fecha de nacimiento antes de publicar.`);
         }
     });
 
@@ -194,9 +210,11 @@ const BranchPage = () => {
     const [selectedPreviewKey, setSelectedPreviewKey] = useState(null);
     const [newChildName, setNewChildName] = useState('');
     const [newChildGender, setNewChildGender] = useState('');
+    const [newChildBirthDate, setNewChildBirthDate] = useState('');
     const [editingKey, setEditingKey] = useState(null);
     const [editingName, setEditingName] = useState('');
     const [editingGender, setEditingGender] = useState('');
+    const [editingBirthDate, setEditingBirthDate] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [publishing, setPublishing] = useState(false);
@@ -255,11 +273,16 @@ const BranchPage = () => {
         () => branch ? collectDraftValidationIssues(branch.root_person, draft) : [],
         [branch, draft]
     );
+    const publishIssues = useMemo(
+        () => branch ? collectDraftPublishIssues(draft) : [],
+        [branch, draft]
+    );
     const validationWarnings = useMemo(
         () => branch ? collectDuplicateNameWarnings(branch.root_person, draft) : [],
         [branch, draft]
     );
     const hasValidationIssues = validationIssues.length > 0;
+    const hasPublishIssues = publishIssues.length > 0;
     const parentOptions = useMemo(
         () => branch ? getParentOptions(branch.root_person, draft) : [],
         [branch, draft]
@@ -409,11 +432,23 @@ const BranchPage = () => {
             setError('Selecciona el género antes de agregar un hijo.');
             return;
         }
+        if (newChildBirthDate && isFutureIsoDate(newChildBirthDate)) {
+            setError('La fecha de nacimiento no puede estar en el futuro.');
+            return;
+        }
 
         const parentKey = selectedParent === '__ROOT__' ? null : selectedParent;
         const newKey = createLocalKey();
         updateDraft((currentDraft) => ({
-            persons: [...currentDraft.persons, { local_key: newKey, name: normalizedName, gender: newChildGender }],
+            persons: [
+                ...currentDraft.persons,
+                {
+                    local_key: newKey,
+                    name: normalizedName,
+                    gender: newChildGender,
+                    birth_date: newChildBirthDate || null,
+                },
+            ],
             relationships: [...currentDraft.relationships, { parent_key: parentKey, child_key: newKey }],
         }));
         setInterviewState((currentState) => ({
@@ -424,6 +459,7 @@ const BranchPage = () => {
         }));
         setNewChildName('');
         setNewChildGender('');
+        setNewChildBirthDate('');
     };
 
     const handleSaveDraft = async () => {
@@ -479,6 +515,7 @@ const BranchPage = () => {
         setEditingKey(node.local_key);
         setEditingName(node.name);
         setEditingGender(personsByKey[node.local_key]?.gender || '');
+        setEditingBirthDate(personsByKey[node.local_key]?.birth_date || '');
     };
 
     const handleSaveNodeName = (localKey) => {
@@ -489,6 +526,10 @@ const BranchPage = () => {
         }
         if (!editingGender) {
             setError('Selecciona el género antes de guardar.');
+            return;
+        }
+        if (editingBirthDate && isFutureIsoDate(editingBirthDate)) {
+            setError('La fecha de nacimiento no puede estar en el futuro.');
             return;
         }
 
@@ -513,13 +554,19 @@ const BranchPage = () => {
             ...currentDraft,
             persons: currentDraft.persons.map((person) => (
                 person.local_key === localKey
-                    ? { ...person, name: normalizedName, gender: editingGender }
+                    ? {
+                        ...person,
+                        name: normalizedName,
+                        gender: editingGender,
+                        birth_date: editingBirthDate || null,
+                    }
                     : person
             )),
         }));
         setEditingKey(null);
         setEditingName('');
         setEditingGender('');
+        setEditingBirthDate('');
     };
 
     const handleDeleteNode = (localKey) => {
@@ -596,6 +643,11 @@ const BranchPage = () => {
                         <div className="rounded-2xl border border-stone-200 p-5 bg-stone-50">
                             <p className="text-sm text-stone-500 mb-1">Persona raíz de esta rama</p>
                             <p className="text-xl font-semibold">{branch?.root_person?.name}</p>
+                            {branch?.root_person?.birth_date && (
+                                <p className="mt-1 text-sm text-stone-500">
+                                    {formatLongBirthDate(branch.root_person.birth_date)}
+                                </p>
+                            )}
                         </div>
                         <div className="rounded-2xl border border-stone-200 p-5 bg-stone-50">
                             <p className="text-sm text-stone-500 mb-1">Estado actual</p>
@@ -669,7 +721,7 @@ const BranchPage = () => {
                                 <p className="text-xl font-semibold">{currentParentName}</p>
                             </div>
 
-                            <div className="mt-5 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_auto]">
+                            <div className="mt-5 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
                                 <input
                                     value={newChildName}
                                     onChange={(event) => setNewChildName(event.target.value)}
@@ -688,6 +740,15 @@ const BranchPage = () => {
                                     <option value="male">Masculino</option>
                                     <option value="female">Femenino</option>
                                 </select>
+                                <input
+                                    type="date"
+                                    value={newChildBirthDate}
+                                    max={getTodayIsoDate()}
+                                    onChange={(event) => setNewChildBirthDate(event.target.value)}
+                                    disabled={isReadOnly}
+                                    aria-label="Fecha de nacimiento del hijo"
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
+                                />
                                 <button
                                     onClick={handleAddChild}
                                     disabled={isReadOnly}
@@ -743,11 +804,18 @@ const BranchPage = () => {
                                         {selectedPreviewPerson?.name || 'Selecciona una persona'}
                                     </p>
                                     {selectedPreviewPerson && (
-                                        <p className="mt-1 text-sm text-stone-500">
-                                            {selectedPreviewKey === null
-                                                ? 'Raíz de la rama'
-                                                : selectedPreviewPerson.gender === 'male' ? 'Masculino' : 'Femenino'}
-                                        </p>
+                                        <div className="mt-1 space-y-1 text-sm text-stone-500">
+                                            <p>
+                                                {selectedPreviewKey === null
+                                                    ? 'Raíz de la rama'
+                                                    : selectedPreviewPerson.gender === 'male' ? 'Masculino' : 'Femenino'}
+                                            </p>
+                                            {selectedPreviewPerson.birth_date ? (
+                                                <p>{formatLongBirthDate(selectedPreviewPerson.birth_date)}</p>
+                                            ) : selectedPreviewKey !== null ? (
+                                                <p className="text-amber-700">Fecha pendiente para publicar</p>
+                                            ) : null}
+                                        </div>
                                     )}
 
                                     {selectedPreviewPerson && editingKey === selectedPreviewKey && selectedPreviewKey !== null ? (
@@ -768,6 +836,17 @@ const BranchPage = () => {
                                                 <option value="male">Masculino</option>
                                                 <option value="female">Femenino</option>
                                             </select>
+                                            <input
+                                                type="date"
+                                                value={editingBirthDate}
+                                                max={getTodayIsoDate()}
+                                                onChange={(event) => setEditingBirthDate(event.target.value)}
+                                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
+                                                aria-label={`Editar fecha de nacimiento de ${selectedPreviewPerson.name}`}
+                                            />
+                                            {editingBirthDate && (
+                                                <p className="text-sm text-stone-500">{formatLongBirthDate(editingBirthDate)}</p>
+                                            )}
                                             <div className="flex flex-wrap gap-2">
                                                 <button
                                                     onClick={() => handleSaveNodeName(selectedPreviewKey)}
@@ -780,6 +859,7 @@ const BranchPage = () => {
                                                         setEditingKey(null);
                                                         setEditingName('');
                                                         setEditingGender('');
+                                                        setEditingBirthDate('');
                                                     }}
                                                     className="rounded-xl border border-stone-300 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
                                                 >
@@ -828,6 +908,17 @@ const BranchPage = () => {
                         </div>
                     )}
 
+                    {hasPublishIssues && (
+                        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                            <p className="font-medium text-amber-900 mb-2">Pendientes antes de publicar</p>
+                            <ul className="list-disc ml-5 text-sm text-amber-800">
+                                {publishIssues.map((issue) => (
+                                    <li key={issue}>{issue}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
                     {validationWarnings.length > 0 && (
                         <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
                             <p className="font-medium text-amber-900 mb-2">Advertencias</p>
@@ -855,7 +946,7 @@ const BranchPage = () => {
                         </button>
                         <button
                             onClick={handlePublishBranch}
-                            disabled={publishing || saving || isReadOnly || hasValidationIssues || dirty || draft.persons.length === 0}
+                            disabled={publishing || saving || isReadOnly || hasValidationIssues || hasPublishIssues || dirty || draft.persons.length === 0}
                             className="px-5 py-2.5 rounded-lg bg-emerald-700 text-white hover:bg-emerald-600 transition disabled:opacity-50"
                         >
                             {publishing ? 'Publicando...' : 'Publicar rama'}
