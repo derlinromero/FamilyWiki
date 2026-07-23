@@ -1,6 +1,7 @@
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 import sys
 
 from fastapi.testclient import TestClient
@@ -104,6 +105,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
                     "name": "Hijo",
                     "gender": "male",
                     "birth_date": "1980-01-01",
+                    "photo_url": None,
                 },
                 "draft": {"persons": [], "relationships": []},
             },
@@ -135,7 +137,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
             first_response.json()["draft"],
             {
                 "persons": [
-                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
+                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None},
                 ],
                 "relationships": first_payload["relationships"],
             },
@@ -147,7 +149,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
             second_response.json()["draft"],
             {
                 "persons": [
-                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": None},
+                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": None, "photo_url": None},
                 ],
                 "relationships": second_payload["relationships"],
             },
@@ -187,8 +189,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         expected_payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
-                {"local_key": "b", "name": "ana", "gender": "female", "birth_date": None},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None},
+                {"local_key": "b", "name": "ana", "gender": "female", "birth_date": None, "photo_url": None},
             ],
             "relationships": payload["relationships"],
         }
@@ -237,6 +239,66 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(put_response.status_code, 409, put_response.text)
         self.assertIn("ya no permite cambios", put_response.json()["detail"])
 
+    def test_branch_draft_photo_upload_commit_remove_and_publish(self):
+        _, _, _, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
+            ],
+            "relationships": [{"parent_key": None, "child_key": "a"}],
+        }
+        save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+
+        with patch(
+            "app.routes.branches.create_presigned_photo_upload_url",
+            return_value={
+                "upload_url": "https://upload.example.test/signed",
+                "photo_url": "https://media.example.test/branches/1/draft-persons/a/photos/a.jpg",
+                "content_type": "image/jpeg",
+                "max_file_size": 1048576,
+                "upload_headers": {
+                    "Content-Type": "image/jpeg",
+                    "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
+                },
+            },
+        ):
+            upload_response = self.client.post(
+                f"/branches/{branch['token']}/draft-persons/a/photo-upload",
+                json={"content_type": "image/jpeg", "file_size": 500000},
+            )
+
+        self.assertEqual(upload_response.status_code, 200, upload_response.text)
+        self.assertEqual(upload_response.json()["photo_url"], "https://media.example.test/branches/1/draft-persons/a/photos/a.jpg")
+
+        with patch("app.routes.branches.validate_committed_photo_url"), patch("app.routes.branches.delete_photo_by_url") as delete_mock:
+            commit_response = self.client.put(
+                f"/branches/{branch['token']}/draft-persons/a/photo",
+                json={"photo_url": "https://media.example.test/branches/1/draft-persons/a/photos/a.jpg"},
+            )
+            remove_response = self.client.delete(f"/branches/{branch['token']}/draft-persons/a/photo")
+            second_commit_response = self.client.put(
+                f"/branches/{branch['token']}/draft-persons/a/photo",
+                json={"photo_url": "https://media.example.test/branches/1/draft-persons/a/photos/b.jpg"},
+            )
+
+        self.assertEqual(commit_response.status_code, 200, commit_response.text)
+        self.assertEqual(remove_response.json()["photo_url"], None)
+        self.assertEqual(second_commit_response.json()["photo_url"], "https://media.example.test/branches/1/draft-persons/a/photos/b.jpg")
+        delete_mock.assert_any_call("https://media.example.test/branches/1/draft-persons/a/photos/a.jpg")
+
+        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        self.assertEqual(publish_response.status_code, 200, publish_response.text)
+        with self.SessionLocal() as db:
+            published_person = db.query(Person).filter(Person.name == "Ana").one()
+            self.assertEqual(published_person.photo_url, "https://media.example.test/branches/1/draft-persons/a/photos/b.jpg")
+
+        blocked_response = self.client.post(
+            f"/branches/{branch['token']}/draft-persons/a/photo-upload",
+            json={"content_type": "image/jpeg", "file_size": 500000},
+        )
+        self.assertEqual(blocked_response.status_code, 409, blocked_response.text)
+
     def test_publish_branch_creates_final_persons_and_relationships(self):
         tree, _, child, branch = self.create_branch_link()
         payload = {
@@ -256,7 +318,16 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         publish_response = self.client.post(f"/branches/{branch['token']}/publish")
         self.assertEqual(publish_response.status_code, 200, publish_response.text)
         self.assertEqual(publish_response.json()["status"], "published")
-        self.assertEqual(publish_response.json()["draft"], payload)
+        self.assertEqual(
+            publish_response.json()["draft"],
+            {
+                "persons": [
+                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None},
+                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": "2020-01-01", "photo_url": None},
+                ],
+                "relationships": payload["relationships"],
+            },
+        )
 
         with self.SessionLocal() as db:
             branch_link = db.query(BranchLink).filter(BranchLink.id == branch["id"]).first()

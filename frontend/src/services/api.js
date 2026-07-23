@@ -90,6 +90,15 @@ export const updatePerson = (treeId, personId, personData) =>
 export const deletePerson = (treeId, personId) =>
     api.delete(`/trees/${treeId}/persons/${personId}`);
 
+export const createPersonPhotoUpload = (treeId, personId, payload) =>
+    api.post(`/trees/${treeId}/persons/${personId}/photo-upload`, payload);
+
+export const commitPersonPhoto = (treeId, personId, photoUrl) =>
+    api.put(`/trees/${treeId}/persons/${personId}/photo`, { photo_url: photoUrl });
+
+export const removePersonPhoto = (treeId, personId) =>
+    api.delete(`/trees/${treeId}/persons/${personId}/photo`);
+
 // ================================================================================
 // SHARE
 // ================================================================================
@@ -107,5 +116,14 @@ export const getBranchPreview = (token) =>
 
 export const publishBranch = (token) =>
     api.post(`/branches/${token}/publish`);
+
+export const createBranchDraftPhotoUpload = (token, localKey, payload) =>
+    api.post(`/branches/${token}/draft-persons/${encodeURIComponent(localKey)}/photo-upload`, payload);
+
+export const commitBranchDraftPhoto = (token, localKey, photoUrl) =>
+    api.put(`/branches/${token}/draft-persons/${encodeURIComponent(localKey)}/photo`, { photo_url: photoUrl });
+
+export const removeBranchDraftPhoto = (token, localKey) =>
+    api.delete(`/branches/${token}/draft-persons/${encodeURIComponent(localKey)}/photo`);
 
 export default api;

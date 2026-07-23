@@ -1,6 +1,7 @@
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -306,6 +307,48 @@ class V2GenealogyModelTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422, response.text)
         self.assertIn("futuro", response.json()["detail"])
+
+    def test_admin_photo_upload_commit_replace_and_remove(self):
+        tree = self.create_tree()
+        person = self.create_person(tree["id"], "Ana", gender="female")
+
+        with patch(
+            "app.routes.persons.create_presigned_photo_upload_url",
+            return_value={
+                "upload_url": "https://upload.example.test/signed",
+                "photo_url": "https://media.example.test/trees/1/persons/1/photos/a.jpg",
+                "content_type": "image/jpeg",
+                "max_file_size": 1048576,
+                "upload_headers": {
+                    "Content-Type": "image/jpeg",
+                    "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
+                },
+            },
+        ):
+            upload_response = self.client.post(
+                f"/trees/{tree['id']}/persons/{person['id']}/photo-upload",
+                json={"content_type": "image/jpeg", "file_size": 500000},
+            )
+
+        self.assertEqual(upload_response.status_code, 200, upload_response.text)
+        self.assertEqual(upload_response.json()["photo_url"], "https://media.example.test/trees/1/persons/1/photos/a.jpg")
+
+        with patch("app.routes.persons.validate_committed_photo_url"), patch("app.routes.persons.delete_photo_by_url") as delete_mock:
+            commit_response = self.client.put(
+                f"/trees/{tree['id']}/persons/{person['id']}/photo",
+                json={"photo_url": "https://media.example.test/trees/1/persons/1/photos/a.jpg"},
+            )
+            replace_response = self.client.put(
+                f"/trees/{tree['id']}/persons/{person['id']}/photo",
+                json={"photo_url": "https://media.example.test/trees/1/persons/1/photos/b.jpg"},
+            )
+            remove_response = self.client.delete(f"/trees/{tree['id']}/persons/{person['id']}/photo")
+
+        self.assertEqual(commit_response.status_code, 200, commit_response.text)
+        self.assertEqual(replace_response.json()["photo_url"], "https://media.example.test/trees/1/persons/1/photos/b.jpg")
+        self.assertEqual(remove_response.json()["photo_url"], None)
+        delete_mock.assert_any_call("https://media.example.test/trees/1/persons/1/photos/a.jpg")
+        delete_mock.assert_any_call("https://media.example.test/trees/1/persons/1/photos/b.jpg")
 
 
 if __name__ == "__main__":

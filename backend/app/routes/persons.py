@@ -17,6 +17,7 @@ from app.schemas.person import (
     PersonResponse,
     PersonWithRelationships,
 )
+from app.schemas.photo import PhotoCommitRequest, PhotoResponse, PhotoUploadRequest, PhotoUploadResponse
 from app.services.genealogy import (
     build_genealogy_maps,
     get_tree_person_or_404,
@@ -24,6 +25,12 @@ from app.services.genealogy import (
     replace_progenitor_relationships,
     serialize_person_with_relationships,
     validate_tree_genealogy,
+)
+from app.services.storage import (
+    build_person_photo_key,
+    create_presigned_photo_upload_url,
+    delete_photo_by_url,
+    validate_committed_photo_url,
 )
 
 router = APIRouter(prefix="/trees/{tree_id}/persons", tags=["Persons"])
@@ -108,6 +115,8 @@ def create_person(
 ):
     tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
     validate_required_birth_date(person_data.birth_date)
+    if person_data.photo_url is not None:
+        validate_committed_photo_url(person_data.photo_url)
 
     try:
         new_person = Person(
@@ -149,6 +158,8 @@ def create_child_from_person(
     tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
     base_parent = get_tree_person_or_404(tree_id, base_parent_id, db)
     validate_required_birth_date(child_data.child.birth_date)
+    if child_data.child.photo_url is not None:
+        validate_committed_photo_url(child_data.child.photo_url)
 
     try:
         second_parent = None
@@ -170,6 +181,8 @@ def create_child_from_person(
                     detail="Incluye los datos del segundo progenitor",
                 )
             validate_required_birth_date(child_data.second_parent.birth_date)
+            if child_data.second_parent.photo_url is not None:
+                validate_committed_photo_url(child_data.second_parent.photo_url)
             second_parent = Person(
                 tree_id=tree_id,
                 name=child_data.second_parent.name,
@@ -225,6 +238,58 @@ def create_child_from_person(
         raise
 
 
+@router.post("/{person_id}/photo-upload", response_model=PhotoUploadResponse)
+def create_person_photo_upload(
+    tree_id: int,
+    person_id: int,
+    photo_data: PhotoUploadRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    get_tree_person_or_404(tree_id, person_id, db)
+    object_key = build_person_photo_key(tree_id, person_id)
+    return create_presigned_photo_upload_url(
+        object_key,
+        photo_data.content_type,
+        photo_data.file_size,
+    )
+
+
+@router.put("/{person_id}/photo", response_model=PhotoResponse)
+def commit_person_photo(
+    tree_id: int,
+    person_id: int,
+    photo_data: PhotoCommitRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    person = get_tree_person_or_404(tree_id, person_id, db)
+    validate_committed_photo_url(photo_data.photo_url)
+    previous_photo_url = person.photo_url
+    person.photo_url = photo_data.photo_url # type: ignore
+    db.commit()
+    delete_photo_by_url(previous_photo_url)
+    return PhotoResponse(photo_url=person.photo_url)
+
+
+@router.delete("/{person_id}/photo", response_model=PhotoResponse)
+def delete_person_photo(
+    tree_id: int,
+    person_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    person = get_tree_person_or_404(tree_id, person_id, db)
+    previous_photo_url = person.photo_url
+    person.photo_url = None # type: ignore
+    db.commit()
+    delete_photo_by_url(previous_photo_url)
+    return PhotoResponse(photo_url=None)
+
+
 @router.put("/{person_id}", response_model=PersonResponse)
 def update_person(
     tree_id: int,
@@ -247,6 +312,7 @@ def update_person(
             validate_optional_birth_date(person_data.birth_date)
             person.birth_date = person_data.birth_date # type: ignore
         if person_data.photo_url is not None:
+            validate_committed_photo_url(person_data.photo_url)
             person.photo_url = person_data.photo_url # type: ignore
 
         if person_data.progenitor_ids is not None or person_data.parent_id is not None:
@@ -283,7 +349,9 @@ def delete_person(
             detail="No puedes eliminar una persona fundadora mientras siga definida en el árbol"
         )
 
+    previous_photo_url = person.photo_url
     db.delete(person)
     db.commit()
+    delete_photo_by_url(previous_photo_url)
 
     return None

@@ -24,6 +24,7 @@ import jsPDF from 'jspdf';
 import '@xyflow/react/dist/style.css';
 import { buildFamilyGraph } from './familyGraph';
 import { formatCompactBirthDate } from '../utils/dates';
+import { getInitials } from '../utils/photos';
 
 const getGenderStyles = (gender) => {
     switch (gender) {
@@ -95,15 +96,19 @@ const PersonNode = ({ data }) => {
 
             <div className={`${data.isFounder ? 'bg-amber-100' : styles.header} rounded-t-md px-3 py-2`}>
                 <div className="flex items-center gap-2">
-                    {data.photo_url ? (
-                        <img
-                            src={data.photo_url}
-                            alt=""
-                            className="h-8 w-8 rounded-full object-cover border border-white"
-                        />
-                    ) : (
-                        <span className="text-2xl leading-none">{styles.icon}</span>
-                    )}
+                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-white bg-white">
+                        {data.photo_url ? (
+                            <img
+                                src={data.photo_url}
+                                alt={`Foto de ${data.label}`}
+                                className="h-full w-full object-cover"
+                            />
+                        ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-white/70 text-base font-semibold text-gray-700">
+                                {getInitials(data.label) || styles.icon}
+                            </div>
+                        )}
+                    </div>
                     <span className="font-bold text-sm text-gray-900 break-words">{data.label}</span>
                 </div>
             </div>

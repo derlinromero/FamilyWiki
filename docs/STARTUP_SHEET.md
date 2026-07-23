@@ -13,6 +13,12 @@
 ```env
 DATABASE_URL=postgresql://user:password@host.neon.tech:5432/database?sslmode=require
 SECRET_KEY=tu_clave_secreta
+R2_ENDPOINT_URL=https://<account_id>.r2.cloudflarestorage.com
+R2_ACCESS_KEY_ID=tu_access_key_id
+R2_SECRET_ACCESS_KEY=tu_secret_access_key
+R2_BUCKET_NAME=familywiki-photos
+R2_PUBLIC_BASE_URL=https://media.tu-dominio.com
+R2_UPLOAD_URL_TTL_SECONDS=300
 ```
 
 ### Frontend `frontend/.env`
