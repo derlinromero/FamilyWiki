@@ -3,7 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
     createOrRegenerateBranchLink,
     createChildForPerson,
+    commitPersonPhoto,
     createPerson,
+    createPersonPhotoUpload,
     deletePerson,
     exportTreeAsText,
     getTree,
@@ -11,10 +13,12 @@ import {
     getTreePersons,
     lockBranchLink,
     setTreeFounders,
+    removePersonPhoto,
     unlockBranchLink,
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import PhotoUploader from '../components/PhotoUploader';
 import ShareModal from '../components/ShareModal';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
 
@@ -383,6 +387,15 @@ const TreePage = () => {
         } finally {
             setSubmitting(false);
         }
+    };
+
+    const handleSelectedPersonPhotoChange = (photoUrl) => {
+        setSelectedPerson((currentPerson) => (
+            currentPerson ? { ...currentPerson, photo_url: photoUrl } : currentPerson
+        ));
+        setPersons((currentPersons) => currentPersons.map((person) => (
+            person.id === selectedPerson?.id ? { ...person, photo_url: photoUrl } : person
+        )));
     };
 
     const handleOpenDeleteModal = (person) => {
@@ -1122,6 +1135,16 @@ const TreePage = () => {
                             </div>
 
                             <form onSubmit={handleEditPerson} className="space-y-4">
+                                <PhotoUploader
+                                    name={selectedPerson.name}
+                                    photoUrl={selectedPerson.photo_url}
+                                    requestUpload={(payload) => createPersonPhotoUpload(treeId, selectedPerson.id, payload)}
+                                    commitPhoto={(photoUrl) => commitPersonPhoto(treeId, selectedPerson.id, photoUrl)}
+                                    removePhoto={() => removePersonPhoto(treeId, selectedPerson.id)}
+                                    onPhotoChange={handleSelectedPersonPhotoChange}
+                                    disabled={submitting}
+                                />
+
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">
                                         Nombre <span className="text-red-500">*</span>

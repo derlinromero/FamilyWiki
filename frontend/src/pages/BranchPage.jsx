@@ -2,7 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import FamilyTree from '../components/FamilyTree';
-import { getPublicBranch, publishBranch, saveBranchDraft } from '../services/api';
+import PhotoUploader from '../components/PhotoUploader';
+import {
+    commitBranchDraftPhoto,
+    createBranchDraftPhotoUpload,
+    getPublicBranch,
+    publishBranch,
+    removeBranchDraftPhoto,
+    saveBranchDraft,
+} from '../services/api';
 import { buildDraftFamilyTreePreview, buildDraftGraph } from './branchDraftPreview';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
 
@@ -471,6 +479,29 @@ const BranchPage = () => {
         await saveDraftToServer();
     };
 
+    const updateDraftPhotoLocal = (localKey, photoUrl) => {
+        setDraft((currentDraft) => {
+            const nextDraft = {
+                ...currentDraft,
+                persons: currentDraft.persons.map((person) => (
+                    person.local_key === localKey ? { ...person, photo_url: photoUrl } : person
+                )),
+            };
+            draftRef.current = nextDraft;
+            return nextDraft;
+        });
+    };
+
+    const requestDraftPhotoUpload = async (localKey, payload) => {
+        if (dirty) {
+            const saved = await saveDraftToServer();
+            if (!saved) {
+                throw new Error('Guarda el borrador antes de subir la foto.');
+            }
+        }
+        return createBranchDraftPhotoUpload(token, localKey, payload);
+    };
+
     const handlePublishBranch = async () => {
         try {
             setPublishing(true);
@@ -815,6 +846,20 @@ const BranchPage = () => {
                                             ) : selectedPreviewKey !== null ? (
                                                 <p className="text-amber-700">Fecha pendiente para publicar</p>
                                             ) : null}
+                                        </div>
+                                    )}
+
+                                    {selectedPreviewPerson && selectedPreviewKey !== null && (
+                                        <div className="mt-4">
+                                            <PhotoUploader
+                                                name={selectedPreviewPerson.name}
+                                                photoUrl={selectedPreviewPerson.photo_url}
+                                                requestUpload={(payload) => requestDraftPhotoUpload(selectedPreviewKey, payload)}
+                                                commitPhoto={(photoUrl) => commitBranchDraftPhoto(token, selectedPreviewKey, photoUrl)}
+                                                removePhoto={() => removeBranchDraftPhoto(token, selectedPreviewKey)}
+                                                onPhotoChange={(photoUrl) => updateDraftPhotoLocal(selectedPreviewKey, photoUrl)}
+                                                disabled={isReadOnly || saving || publishing}
+                                            />
                                         </div>
                                     )}
 

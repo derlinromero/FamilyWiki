@@ -25,6 +25,13 @@ from app.schemas.branch import (
     BranchPublicResponse,
     BranchPublicRootPerson,
 )
+from app.schemas.photo import PhotoCommitRequest, PhotoResponse, PhotoUploadRequest, PhotoUploadResponse
+from app.services.storage import (
+    build_branch_draft_photo_key,
+    create_presigned_photo_upload_url,
+    delete_photo_by_url,
+    validate_committed_photo_url,
+)
 from app.utils.auth import get_current_user
 from database import get_db
 
@@ -161,6 +168,16 @@ def _validate_branch_is_writable(branch_link: BranchLink) -> None:
         )
 
 
+def _get_branch_draft_person_or_404(branch_link: BranchLink, local_key: str) -> BranchDraftPerson:
+    for draft_person in branch_link.draft_persons:
+        if draft_person.local_key == local_key:
+            return draft_person
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="La persona del borrador no existe en esta rama",
+    )
+
+
 def _normalize_name(name: str) -> str:
     return " ".join(name.strip().split())
 
@@ -199,7 +216,11 @@ def _build_preview(root_name: str, payload: BranchDraftPayload) -> BranchPreview
     return BranchPreviewResponse(root=build_node(None), warnings=warnings)
 
 
-def _validate_branch_draft_payload(payload: BranchDraftPayload, root_person: Person | None = None) -> None:
+def _validate_branch_draft_payload(
+    payload: BranchDraftPayload,
+    root_person: Person | None = None,
+    validate_photo_urls: bool = True,
+) -> None:
     person_by_key: dict[str, BranchDraftPersonInput] = {}
     normalized_name_by_key: dict[str, str] = {}
     seen_relationships: set[tuple[str | None, str]] = set()
@@ -224,6 +245,8 @@ def _validate_branch_draft_payload(payload: BranchDraftPayload, root_person: Per
                 detail=f"local_key duplicado en borrador: {person.local_key}",
             )
         _validate_optional_birth_date(person.birth_date)
+        if validate_photo_urls and person.photo_url is not None:
+            validate_committed_photo_url(person.photo_url)
         person_by_key[person.local_key] = person
         normalized_name_by_key[person.local_key] = normalized_name.lower()
 
@@ -325,7 +348,7 @@ def _validate_branch_publishable(branch_link: BranchLink, payload: BranchDraftPa
             status_code=status.HTTP_409_CONFLICT,
             detail="La persona raíz de esta rama ya no existe",
         )
-    _validate_branch_draft_payload(payload, root_person)
+    _validate_branch_draft_payload(payload, root_person, validate_photo_urls=False)
     for person in payload.persons:
         _validate_required_birth_date(person.birth_date)
 
@@ -469,16 +492,9 @@ def unlock_branch_link(
     return _serialize_branch_link(branch_link, root_person.name)
 
 
-_BRANCH_PERSON_V2_FIELD_EXCLUDE = {
-    "draft": {"persons": {"__all__": {"photo_url"}}},
-    "root_person": {"photo_url"},
-}
-
-
 @router.get(
     "/branches/{token}",
     response_model=BranchPublicResponse,
-    response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE,
 )
 def get_branch_by_token(
     token: str,
@@ -512,7 +528,6 @@ def get_branch_by_token(
 @router.put(
     "/branches/{token}/draft",
     response_model=BranchPublicResponse,
-    response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE,
 )
 def save_branch_draft(
     token: str,
@@ -587,6 +602,58 @@ def save_branch_draft(
     )
 
 
+@router.post("/branches/{token}/draft-persons/{local_key}/photo-upload", response_model=PhotoUploadResponse)
+def create_branch_draft_photo_upload(
+    token: str,
+    local_key: str,
+    photo_data: PhotoUploadRequest,
+    db: Session = Depends(get_db),
+):
+    branch_link = _get_branch_link_by_token_or_404(token, db)
+    _validate_branch_is_writable(branch_link)
+    _get_branch_draft_person_or_404(branch_link, local_key)
+    object_key = build_branch_draft_photo_key(branch_link.id, local_key)
+    return create_presigned_photo_upload_url(
+        object_key,
+        photo_data.content_type,
+        photo_data.file_size,
+    )
+
+
+@router.put("/branches/{token}/draft-persons/{local_key}/photo", response_model=PhotoResponse)
+def commit_branch_draft_photo(
+    token: str,
+    local_key: str,
+    photo_data: PhotoCommitRequest,
+    db: Session = Depends(get_db),
+):
+    branch_link = _get_branch_link_by_token_or_404(token, db)
+    _validate_branch_is_writable(branch_link)
+    draft_person = _get_branch_draft_person_or_404(branch_link, local_key)
+    validate_committed_photo_url(photo_data.photo_url)
+    previous_photo_url = draft_person.photo_url
+    draft_person.photo_url = photo_data.photo_url
+    db.commit()
+    delete_photo_by_url(previous_photo_url)
+    return PhotoResponse(photo_url=draft_person.photo_url)
+
+
+@router.delete("/branches/{token}/draft-persons/{local_key}/photo", response_model=PhotoResponse)
+def delete_branch_draft_photo(
+    token: str,
+    local_key: str,
+    db: Session = Depends(get_db),
+):
+    branch_link = _get_branch_link_by_token_or_404(token, db)
+    _validate_branch_is_writable(branch_link)
+    draft_person = _get_branch_draft_person_or_404(branch_link, local_key)
+    previous_photo_url = draft_person.photo_url
+    draft_person.photo_url = None
+    db.commit()
+    delete_photo_by_url(previous_photo_url)
+    return PhotoResponse(photo_url=None)
+
+
 @router.get("/branches/{token}/preview", response_model=BranchPreviewResponse)
 def get_branch_preview(
     token: str,
@@ -608,7 +675,6 @@ def get_branch_preview(
 @router.post(
     "/branches/{token}/publish",
     response_model=BranchPublicResponse,
-    response_model_exclude=_BRANCH_PERSON_V2_FIELD_EXCLUDE,
 )
 def publish_branch(
     token: str,

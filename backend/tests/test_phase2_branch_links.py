@@ -116,6 +116,7 @@ class Phase2BranchLinksTests(unittest.TestCase):
                     "name": "Hijo",
                     "gender": "male",
                     "birth_date": "1980-01-01",
+                    "photo_url": None,
                 },
                 "draft": {"persons": [], "relationships": []},
             },
