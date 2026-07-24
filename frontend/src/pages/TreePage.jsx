@@ -1161,12 +1161,35 @@ const TreePage = () => {
                                     title={selectedPersonStatsTitle}
                                 />
 
+                                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                                    <p className="text-sm font-medium text-gray-700">Progenitores actuales</p>
+                                    {getVisibleProgenitorIds(selectedPerson).length === 0 ? (
+                                        <p className="mt-2 text-sm text-gray-500">Sin progenitores registrados.</p>
+                                    ) : (
+                                        <div className="mt-2 space-y-2">
+                                            {getVisibleProgenitorIds(selectedPerson).map((progenitorId) => {
+                                                const progenitor = personsById[progenitorId];
+                                                return (
+                                                    <div
+                                                        key={progenitorId}
+                                                        className="rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700"
+                                                    >
+                                                        {progenitor
+                                                            ? `${progenitor.name} - ${formatGender(progenitor.gender)}`
+                                                            : `Persona #${progenitorId}`}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+
                                 <details
                                     open={showEditFields}
                                     onToggle={(event) => setShowEditFields(event.currentTarget.open)}
                                     className="rounded-lg border border-gray-200 bg-white"
                                 >
-                                    <summary className="cursor-pointer list-none px-3 py-3 text-sm font-semibold text-gray-800">
+                                    <summary className="cursor-pointer list-none rounded-lg border border-gray-300 px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-50">
                                         Editar datos
                                     </summary>
                                     <form onSubmit={handleEditPerson} className="space-y-4 border-t border-gray-200 p-3">
@@ -1242,29 +1265,6 @@ const TreePage = () => {
                                         </button>
                                     </form>
                                 </details>
-
-                                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                                    <p className="text-sm font-medium text-gray-700">Progenitores actuales</p>
-                                    {getVisibleProgenitorIds(selectedPerson).length === 0 ? (
-                                        <p className="mt-2 text-sm text-gray-500">Sin progenitores registrados.</p>
-                                    ) : (
-                                        <div className="mt-2 space-y-2">
-                                            {getVisibleProgenitorIds(selectedPerson).map((progenitorId) => {
-                                                const progenitor = personsById[progenitorId];
-                                                return (
-                                                    <div
-                                                        key={progenitorId}
-                                                        className="rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700"
-                                                    >
-                                                        {progenitor
-                                                            ? `${progenitor.name} - ${formatGender(progenitor.gender)}`
-                                                            : `Persona #${progenitorId}`}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
 
                                 <div className="grid gap-3 pt-2">
                                     <button
