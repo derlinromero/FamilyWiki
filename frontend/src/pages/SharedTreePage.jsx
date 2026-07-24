@@ -120,57 +120,75 @@ const SharedTreePage = () => {
                             </section>
                         )}
 
-                        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-                            <FamilyTree
-                                persons={persons}
-                                founderIds={founderIds}
-                                onPersonClick={setSelectedPerson}
-                                readOnly={true}
-                            />
-
-                            {selectedPersonDetails && (
-                                <aside className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                                    <div className="mb-4 flex items-start gap-3">
-                                        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-gray-200 bg-gray-50">
-                                            {selectedPersonDetails.photo_url ? (
-                                                <img
-                                                    src={selectedPersonDetails.photo_url}
-                                                    alt={`Foto de ${selectedPersonDetails.name}`}
-                                                    className="h-full w-full object-cover"
-                                                />
-                                            ) : (
-                                                <div className="flex h-full w-full items-center justify-center text-base font-semibold text-gray-700">
-                                                    {getInitials(selectedPersonDetails.name)}
-                                                </div>
-                                            )}
-                                        </div>
-                                        <div>
-                                            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                                                Persona seleccionada
-                                            </p>
-                                            <h2 className="mt-1 text-xl font-bold text-gray-900">
-                                                {selectedPersonDetails.name}
-                                            </h2>
-                                            <p className="mt-1 text-sm text-gray-600">
-                                                {formatGender(selectedPersonDetails.gender)}
-                                            </p>
-                                            {selectedPersonDetails.birth_date && (
-                                                <p className="mt-1 text-sm text-gray-600">
-                                                    {formatLongBirthDate(selectedPersonDetails.birth_date)}
-                                                </p>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <DetailedDescendantStats
-                                        statsSource={selectedPersonDetails}
-                                        title={selectedStatsTitle}
-                                    />
-                                </aside>
-                            )}
-                        </div>
+                        <FamilyTree
+                            persons={persons}
+                            founderIds={founderIds}
+                            onPersonClick={setSelectedPerson}
+                            readOnly={true}
+                        />
                     </>
                 )}
             </div>
+
+            {selectedPersonDetails && (
+                <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
+                    <div
+                        className="w-screen bg-black bg-opacity-30"
+                        onClick={() => setSelectedPerson(null)}
+                    />
+                    <aside className="relative h-full w-screen max-w-md overflow-y-auto bg-white shadow-2xl">
+                        <div className="p-6">
+                            <div className="mb-5 flex items-start justify-between gap-4">
+                                <div>
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                        Persona seleccionada
+                                    </p>
+                                    <h2 className="mt-1 text-2xl font-bold text-gray-900">
+                                        {selectedPersonDetails.name}
+                                    </h2>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedPerson(null)}
+                                    className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+                                >
+                                    Cerrar
+                                </button>
+                            </div>
+
+                            <div className="mb-5 flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                                <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-gray-200 bg-white">
+                                    {selectedPersonDetails.photo_url ? (
+                                        <img
+                                            src={selectedPersonDetails.photo_url}
+                                            alt={`Foto de ${selectedPersonDetails.name}`}
+                                            className="h-full w-full object-cover"
+                                        />
+                                    ) : (
+                                        <div className="flex h-full w-full items-center justify-center text-base font-semibold text-gray-700">
+                                            {getInitials(selectedPersonDetails.name)}
+                                        </div>
+                                    )}
+                                </div>
+                                <div>
+                                    <p className="text-sm font-medium text-gray-900">{selectedPersonDetails.name}</p>
+                                    <p className="mt-1 text-sm text-gray-600">{formatGender(selectedPersonDetails.gender)}</p>
+                                    {selectedPersonDetails.birth_date && (
+                                        <p className="mt-1 text-sm text-gray-600">
+                                            {formatLongBirthDate(selectedPersonDetails.birth_date)}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+
+                            <DetailedDescendantStats
+                                statsSource={selectedPersonDetails}
+                                title={selectedStatsTitle}
+                            />
+                        </div>
+                    </aside>
+                </div>
+            )}
         </div>
     );
 };

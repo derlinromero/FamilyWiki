@@ -76,6 +76,7 @@ const TreePage = () => {
 
     const [showAddModal, setShowAddModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
+    const [showEditFields, setShowEditFields] = useState(false);
     const [showAddChildModal, setShowAddChildModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedPerson, setSelectedPerson] = useState(null);
@@ -370,6 +371,7 @@ const TreePage = () => {
             progenitor_2_id: progenitorIds[1] ? String(progenitorIds[1]) : '',
         });
         setErrors({});
+        setShowEditFields(false);
         setShowEditModal(true);
     };
 
@@ -1143,7 +1145,7 @@ const TreePage = () => {
                                 )}
                             </div>
 
-                            <form onSubmit={handleEditPerson} className="space-y-4">
+                            <div className="space-y-4">
                                 <PhotoUploader
                                     name={selectedPersonDetails.name}
                                     photoUrl={selectedPersonDetails.photo_url}
@@ -1159,62 +1161,87 @@ const TreePage = () => {
                                     title={selectedPersonStatsTitle}
                                 />
 
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Nombre <span className="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        name="name"
-                                        value={formData.name}
-                                        onChange={handleInputChange}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.name ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        }`}
-                                        placeholder="Ej: Juan Pérez"
-                                    />
-                                    {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
-                                </div>
+                                <details
+                                    open={showEditFields}
+                                    onToggle={(event) => setShowEditFields(event.currentTarget.open)}
+                                    className="rounded-lg border border-gray-200 bg-white"
+                                >
+                                    <summary className="cursor-pointer list-none px-3 py-3 text-sm font-semibold text-gray-800">
+                                        Editar datos
+                                    </summary>
+                                    <form onSubmit={handleEditPerson} className="space-y-4 border-t border-gray-200 p-3">
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                                                Nombre <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                name="name"
+                                                value={formData.name}
+                                                onChange={handleInputChange}
+                                                className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                    errors.name ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                                }`}
+                                                placeholder="Ej: Juan Pérez"
+                                            />
+                                            {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
+                                        </div>
 
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Género <span className="text-red-500">*</span>
-                                    </label>
-                                    <select
-                                        name="gender"
-                                        value={formData.gender}
-                                        onChange={handleInputChange}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.gender ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        }`}
-                                    >
-                                        <option value="">Seleccionar género</option>
-                                        <option value="male">Masculino</option>
-                                        <option value="female">Femenino</option>
-                                    </select>
-                                    {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
-                                </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                                                Género <span className="text-red-500">*</span>
+                                            </label>
+                                            <select
+                                                name="gender"
+                                                value={formData.gender}
+                                                onChange={handleInputChange}
+                                                className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                    errors.gender ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                                }`}
+                                            >
+                                                <option value="">Seleccionar género</option>
+                                                <option value="male">Masculino</option>
+                                                <option value="female">Femenino</option>
+                                            </select>
+                                            {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
+                                        </div>
 
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Fecha de nacimiento <span className="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        type="date"
-                                        name="birth_date"
-                                        aria-label="Fecha de nacimiento"
-                                        value={formData.birth_date}
-                                        max={getTodayIsoDate()}
-                                        onChange={handleInputChange}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.birth_date ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        }`}
-                                    />
-                                    {formData.birth_date && !errors.birth_date && (
-                                        <p className="text-gray-500 text-sm mt-1">{formatLongBirthDate(formData.birth_date)}</p>
-                                    )}
-                                    {errors.birth_date && <p className="text-red-500 text-sm mt-1">{errors.birth_date}</p>}
-                                </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                                                Fecha de nacimiento <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="date"
+                                                name="birth_date"
+                                                aria-label="Fecha de nacimiento"
+                                                value={formData.birth_date}
+                                                max={getTodayIsoDate()}
+                                                onChange={handleInputChange}
+                                                className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                    errors.birth_date ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                                }`}
+                                            />
+                                            {formData.birth_date && !errors.birth_date && (
+                                                <p className="text-gray-500 text-sm mt-1">{formatLongBirthDate(formData.birth_date)}</p>
+                                            )}
+                                            {errors.birth_date && <p className="text-red-500 text-sm mt-1">{errors.birth_date}</p>}
+                                        </div>
+
+                                        {errors.submit && (
+                                            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
+                                                {errors.submit}
+                                            </div>
+                                        )}
+
+                                        <button
+                                            type="submit"
+                                            className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                                            disabled={submitting}
+                                        >
+                                            {submitting ? 'Guardando...' : 'Guardar cambios'}
+                                        </button>
+                                    </form>
+                                </details>
 
                                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
                                     <p className="text-sm font-medium text-gray-700">Progenitores actuales</p>
@@ -1239,12 +1266,6 @@ const TreePage = () => {
                                     )}
                                 </div>
 
-                                {errors.submit && (
-                                    <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
-                                        {errors.submit}
-                                    </div>
-                                )}
-
                                 <div className="grid gap-3 pt-2">
                                     <button
                                         type="button"
@@ -1253,13 +1274,6 @@ const TreePage = () => {
                                         disabled={submitting}
                                     >
                                         Agregar hijo
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                                        disabled={submitting}
-                                    >
-                                        {submitting ? 'Guardando...' : 'Guardar cambios'}
                                     </button>
                                     <button
                                         type="button"
@@ -1273,7 +1287,7 @@ const TreePage = () => {
                                         Eliminar persona
                                     </button>
                                 </div>
-                            </form>
+                            </div>
                         </div>
                     </aside>
                 </div>
