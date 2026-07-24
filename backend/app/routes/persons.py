@@ -26,6 +26,10 @@ from app.services.genealogy import (
     serialize_person_with_relationships,
     validate_tree_genealogy,
 )
+from app.services.descendant_stats import (
+    get_person_descendant_stats_map,
+    serialize_descendant_stats,
+)
 from app.services.storage import (
     build_person_photo_key,
     create_presigned_photo_upload_url,
@@ -71,6 +75,20 @@ def verify_tree_owner(tree_id: int, user_id: int, db: Session):
     return tree
 
 
+def serialize_person_response_with_stats(
+    tree: Tree,
+    person: Person,
+    parents_by_child: dict[int, list[int]],
+    children_by_parent: dict[int, list[int]],
+) -> dict:
+    serialized_person = serialize_person_with_relationships(person, parents_by_child, children_by_parent)
+    stats = get_person_descendant_stats_map(tree, [person.id], children_by_parent)[person.id]
+    return {
+        **serialized_person,
+        **serialize_descendant_stats(stats),
+    }
+
+
 def replace_children_relationships(tree: Tree, person_id: int, child_ids: list[int], db: Session):
     db.query(Relationship).filter(
         Relationship.tree_id == tree.id,
@@ -96,12 +114,20 @@ def get_tree_persons(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    verify_tree_owner(tree_id, current_user.id, db) # type: ignore
+    tree = verify_tree_owner(tree_id, current_user.id, db) # type: ignore
 
     persons = db.query(Person).filter(Person.tree_id == tree_id).all()
     parents_by_child, children_by_parent = build_genealogy_maps(tree_id, db)
+    stats_by_person_id = get_person_descendant_stats_map(
+        tree,
+        [person.id for person in persons],
+        children_by_parent,
+    )
     return [
-        serialize_person_with_relationships(person, parents_by_child, children_by_parent)
+        {
+            **serialize_person_with_relationships(person, parents_by_child, children_by_parent),
+            **serialize_descendant_stats(stats_by_person_id[person.id]),
+        }
         for person in persons
     ]
 
@@ -141,7 +167,8 @@ def create_person(
 
         db.commit()
         db.refresh(new_person)
-        return new_person
+        parents_by_child, children_by_parent = build_genealogy_maps(tree_id, db)
+        return serialize_person_response_with_stats(tree, new_person, parents_by_child, children_by_parent)
     except Exception:
         db.rollback()
         raise
@@ -226,9 +253,9 @@ def create_child_from_person(
 
         parents_by_child, children_by_parent = build_genealogy_maps(tree_id, db)
         return AddChildResponse(
-            child=serialize_person_with_relationships(new_child, parents_by_child, children_by_parent),
+            child=serialize_person_response_with_stats(tree, new_child, parents_by_child, children_by_parent),
             second_parent=(
-                serialize_person_with_relationships(second_parent, parents_by_child, children_by_parent)
+                serialize_person_response_with_stats(tree, second_parent, parents_by_child, children_by_parent)
                 if second_parent is not None
                 else None
             ),
@@ -327,7 +354,8 @@ def update_person(
 
         db.commit()
         db.refresh(person)
-        return person
+        parents_by_child, children_by_parent = build_genealogy_maps(tree_id, db)
+        return serialize_person_response_with_stats(tree, person, parents_by_child, children_by_parent)
     except Exception:
         db.rollback()
         raise

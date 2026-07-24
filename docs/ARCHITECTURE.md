@@ -99,6 +99,17 @@ El backend puede almacenar hasta dos progenitores por persona. Sin embargo, el g
 - Las personas realmente sueltas siguen apareciendo como `Sin conectar`.
 - Los modos avanzados de segundo progenitor quedan disponibles vía API para una posible reactivación futura.
 
+### Estadísticas De Descendencia
+
+El backend es la fuente oficial para estadísticas de descendencia. Los conteos se calculan en vivo desde `relationships`, no desde `children_ids`, por medio de `app/services/descendant_stats.py`.
+
+- `descendants_total` cuenta todos los descendientes alcanzables sin límite de generaciones.
+- `descendants_by_generation` agrupa por distancia generacional: hijos, nietos, bisnietos, tataranietos, choznos y generaciones posteriores.
+- Si una persona es alcanzable por más de una ruta, se cuenta una sola vez en la generación más cercana.
+- Para dos fundadores, la estadística del árbol representa la unión de descendientes alcanzables desde cualquiera de los fundadores.
+- Las personas fuera del núcleo fundador devuelven `descendants_total = null` y no muestran sección de descendencia en UI.
+- No hay cache persistido en base de datos; el servicio queda encapsulado para permitir cache futuro si el tamaño o tráfico del árbol lo requiere.
+
 ## Riesgos Técnicos Actuales
 
 - Dependencia de Neon PostgreSQL puede introducir fallos de conectividad o sesiones SSL inestables en entornos locales.

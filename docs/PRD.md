@@ -71,3 +71,5 @@ FamilyWiki es una aplicación web para crear, editar, visualizar y compartir ár
 - Un colaborador puede completar una rama sin iniciar sesión.
 - La rama puede publicarse y reflejarse en el árbol final.
 - El administrador puede revisar, bloquear y exportar el resultado.
+- El árbol muestra la descendencia total del fundador o núcleo fundador, desglosada por generación.
+- El detalle de una persona dentro del núcleo fundador muestra sus hijos, nietos, bisnietos y generaciones posteriores.

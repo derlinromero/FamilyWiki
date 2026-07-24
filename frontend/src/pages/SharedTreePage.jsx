@@ -2,11 +2,21 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from 'react-router-dom';
 import { getSharedTree } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
+import { formatLongBirthDate } from '../utils/dates';
+import { getInitials } from '../utils/photos';
+
+const formatGender = (gender) => {
+    if (gender === 'male') return 'Masculino';
+    if (gender === 'female') return 'Femenino';
+    return 'Sin género';
+};
 
 const SharedTreePage = () => {
     const { shareToken } = useParams();
     const [tree, setTree] = useState(null);
     const [persons, setPersons] = useState([]);
+    const [selectedPerson, setSelectedPerson] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
@@ -17,6 +27,7 @@ const SharedTreePage = () => {
             const response = await getSharedTree(shareToken);
             setTree(response.data.tree);
             setPersons(response.data.persons);
+            setSelectedPerson(null);
         } catch (error) {
             console.error('Error loading shared tree:', error);
             setError(error?.response?.status === 404
@@ -31,6 +42,16 @@ const SharedTreePage = () => {
     useEffect(() => {
         loadSharedTree();
     }, [loadSharedTree]);
+
+    const founderIds = [
+        tree?.founder_person_1_id,
+        tree?.founder_person_2_id,
+    ].filter(Boolean);
+    const personsById = Object.fromEntries(persons.map((person) => [person.id, person]));
+    const selectedPersonDetails = selectedPerson ? personsById[selectedPerson.id] || selectedPerson : null;
+    const selectedStatsTitle = selectedPersonDetails && founderIds.includes(selectedPersonDetails.id) && founderIds.length === 2
+        ? 'Descendencia del núcleo fundador'
+        : 'Descendencia';
 
     if (loading) {
         return (
@@ -80,7 +101,7 @@ const SharedTreePage = () => {
                 </div>
             </nav>
 
-            <div className="max-w-7xl mx-auto px-4 py-4">
+            <div className="max-w-7xl mx-auto px-4 py-4 space-y-4">
                 {persons.length === 0 ? (
                     <div className="bg-white rounded-lg shadow p-12 text-center">
                         <div className="text-6xl mb-4">🌳</div>
@@ -89,15 +110,65 @@ const SharedTreePage = () => {
                         </p>
                     </div>
                 ) : (
-                    <FamilyTree
-                        persons={persons}
-                        founderIds={[
-                            tree?.founder_person_1_id,
-                            tree?.founder_person_2_id,
-                        ].filter(Boolean)}
-                        onPersonClick={() => {}}
-                        readOnly={true}
-                    />
+                    <>
+                        {founderIds.length > 0 && (
+                            <section className="bg-white rounded-lg shadow p-4">
+                                <p className="text-sm text-gray-500">
+                                    {founderIds.length === 1 ? 'Descendencia del fundador' : 'Descendencia del núcleo fundador'}
+                                </p>
+                                <CompactDescendantStats statsSource={tree} />
+                            </section>
+                        )}
+
+                        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+                            <FamilyTree
+                                persons={persons}
+                                founderIds={founderIds}
+                                onPersonClick={setSelectedPerson}
+                                readOnly={true}
+                            />
+
+                            {selectedPersonDetails && (
+                                <aside className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                                    <div className="mb-4 flex items-start gap-3">
+                                        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-gray-200 bg-gray-50">
+                                            {selectedPersonDetails.photo_url ? (
+                                                <img
+                                                    src={selectedPersonDetails.photo_url}
+                                                    alt={`Foto de ${selectedPersonDetails.name}`}
+                                                    className="h-full w-full object-cover"
+                                                />
+                                            ) : (
+                                                <div className="flex h-full w-full items-center justify-center text-base font-semibold text-gray-700">
+                                                    {getInitials(selectedPersonDetails.name)}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                                Persona seleccionada
+                                            </p>
+                                            <h2 className="mt-1 text-xl font-bold text-gray-900">
+                                                {selectedPersonDetails.name}
+                                            </h2>
+                                            <p className="mt-1 text-sm text-gray-600">
+                                                {formatGender(selectedPersonDetails.gender)}
+                                            </p>
+                                            {selectedPersonDetails.birth_date && (
+                                                <p className="mt-1 text-sm text-gray-600">
+                                                    {formatLongBirthDate(selectedPersonDetails.birth_date)}
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <DetailedDescendantStats
+                                        statsSource={selectedPersonDetails}
+                                        title={selectedStatsTitle}
+                                    />
+                                </aside>
+                            )}
+                        </div>
+                    </>
                 )}
             </div>
         </div>

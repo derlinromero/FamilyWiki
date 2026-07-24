@@ -78,8 +78,12 @@ npm run dev
 5. Definir fundador 1 y, opcionalmente, fundador 2.
 6. Agregar un hijo desde una tarjeta del árbol.
 7. Verificar que el árbol muestra la descendencia desde fundadores.
-8. Generar un link de rama.
-9. Abrir `/branch/:token` y probar colaboración.
+8. Verificar que la tarjeta de descendencia del fundador o núcleo fundador muestra total y desglose generacional.
+9. Seleccionar una persona dentro del núcleo fundador y verificar su detalle de descendencia.
+10. Abrir `/share/:shareToken`, seleccionar una persona y confirmar que el detalle público muestra descendencia en modo lectura.
+11. Exportar el árbol como TXT y confirmar que incluye la línea global de descendencia.
+12. Generar un link de rama.
+13. Abrir `/branch/:token` y probar colaboración.
 
 ## Validaciones Rápidas Recomendadas
 

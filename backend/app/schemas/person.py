@@ -1,6 +1,7 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import date, datetime
 from typing import Literal, Optional, List
+from app.schemas.tree import DescendantGenerationResponse
 
 Gender = Literal["male", "female"]
 
@@ -32,6 +33,8 @@ class PersonResponse(BaseModel):
     gender: Gender
     birth_date: Optional[date] = None
     photo_url: Optional[str] = None
+    descendants_total: Optional[int] = None
+    descendants_by_generation: List[DescendantGenerationResponse] = Field(default_factory=list)
     created_at: datetime
 
     class Config:

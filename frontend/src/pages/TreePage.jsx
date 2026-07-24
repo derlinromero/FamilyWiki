@@ -18,6 +18,7 @@ import {
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import PhotoUploader from '../components/PhotoUploader';
 import ShareModal from '../components/ShareModal';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
@@ -197,6 +198,10 @@ const TreePage = () => {
         () => new Set(externalProgenitors.map((person) => person.id)),
         [externalProgenitors]
     );
+    const selectedPersonDetails = selectedPerson ? personsById[selectedPerson.id] || selectedPerson : null;
+    const selectedPersonStatsTitle = selectedPersonDetails && founderIds.includes(selectedPersonDetails.id) && founderIds.length === 2
+        ? 'Descendencia del núcleo fundador'
+        : 'Descendencia';
     const getVisibleProgenitorIds = (person) => (
         getProgenitorIds(person).filter((progenitorId) => !externalProgenitorIds.has(progenitorId))
     );
@@ -871,7 +876,9 @@ const TreePage = () => {
                                         <div>
                                             <p className="font-medium text-gray-800">{branch.name}</p>
                                             <p className="text-sm text-gray-500">
-                                                {branch.descendants_count} descendiente{branch.descendants_count === 1 ? '' : 's'} debajo de esta rama
+                                                {branch.descendants_total
+                                                    ? `${branch.descendants_total} descendiente${branch.descendants_total === 1 ? '' : 's'} debajo de esta rama`
+                                                    : 'Sin descendientes registrados debajo de esta rama'}
                                             </p>
                                             <p className="text-xs text-gray-500 mt-1">
                                                 Estado: {branch.branch_link?.status || 'sin link'}
@@ -946,8 +953,10 @@ const TreePage = () => {
                             <p className="text-2xl font-bold text-gray-800">{founderIds.length}</p>
                         </div>
                         <div className="bg-white rounded-lg shadow p-4">
-                            <p className="text-sm text-gray-500">Total de descendientes</p>
-                            <p className="text-2xl font-bold text-gray-800">{descendantsByFounder.size}</p>
+                            <p className="text-sm text-gray-500">
+                                {founderIds.length === 1 ? 'Descendencia del fundador' : 'Descendencia del núcleo fundador'}
+                            </p>
+                            <CompactDescendantStats statsSource={tree} />
                         </div>
                         <div className="bg-white rounded-lg shadow p-4">
                             <p className="text-sm text-gray-500">Personas sin conectar</p>
@@ -1094,7 +1103,7 @@ const TreePage = () => {
                 </div>
             )}
 
-            {showEditModal && selectedPerson && (
+            {showEditModal && selectedPersonDetails && (
                 <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
                     <div
                         className="w-screen bg-black bg-opacity-30"
@@ -1105,7 +1114,7 @@ const TreePage = () => {
                             <div className="flex items-start justify-between gap-4 mb-5">
                                 <div>
                                     <h2 className="text-2xl font-bold text-gray-900">Editar Persona</h2>
-                                    <p className="mt-1 text-sm text-gray-500">Persona #{selectedPerson.id}</p>
+                                    <p className="mt-1 text-sm text-gray-500">Persona #{selectedPersonDetails.id}</p>
                                 </div>
                                 <button
                                     type="button"
@@ -1117,17 +1126,17 @@ const TreePage = () => {
                             </div>
 
                             <div className="mb-5 flex flex-wrap gap-2">
-                                {founderIds.includes(selectedPerson.id) && (
+                                {founderIds.includes(selectedPersonDetails.id) && (
                                     <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
                                         Fundador
                                     </span>
                                 )}
-                                {disconnectedPersons.some((person) => person.id === selectedPerson.id) && (
+                                {disconnectedPersons.some((person) => person.id === selectedPersonDetails.id) && (
                                     <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800">
                                         Sin conectar
                                     </span>
                                 )}
-                                {descendantsByFounder.has(selectedPerson.id) && (
+                                {descendantsByFounder.has(selectedPersonDetails.id) && (
                                     <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
                                         Descendiente
                                     </span>
@@ -1136,13 +1145,18 @@ const TreePage = () => {
 
                             <form onSubmit={handleEditPerson} className="space-y-4">
                                 <PhotoUploader
-                                    name={selectedPerson.name}
-                                    photoUrl={selectedPerson.photo_url}
-                                    requestUpload={(payload) => createPersonPhotoUpload(treeId, selectedPerson.id, payload)}
-                                    commitPhoto={(photoUrl) => commitPersonPhoto(treeId, selectedPerson.id, photoUrl)}
-                                    removePhoto={() => removePersonPhoto(treeId, selectedPerson.id)}
+                                    name={selectedPersonDetails.name}
+                                    photoUrl={selectedPersonDetails.photo_url}
+                                    requestUpload={(payload) => createPersonPhotoUpload(treeId, selectedPersonDetails.id, payload)}
+                                    commitPhoto={(photoUrl) => commitPersonPhoto(treeId, selectedPersonDetails.id, photoUrl)}
+                                    removePhoto={() => removePersonPhoto(treeId, selectedPersonDetails.id)}
                                     onPhotoChange={handleSelectedPersonPhotoChange}
                                     disabled={submitting}
+                                />
+
+                                <DetailedDescendantStats
+                                    statsSource={selectedPersonDetails}
+                                    title={selectedPersonStatsTitle}
                                 />
 
                                 <div>
