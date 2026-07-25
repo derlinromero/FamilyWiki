@@ -57,6 +57,20 @@ describe('buildFamilyGraph', () => {
         expect(carlosNode.position.x).toBe(anaNode.position.x);
     });
 
+    it('reserves more vertical space when nodes render admin actions', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', birth_date: '1950-01-01', progenitor_ids: [] },
+            { id: 2, name: 'Carlos', gender: 'male', birth_date: '1980-01-01', progenitor_ids: [1] },
+        ];
+
+        const readOnlyGraph = buildFamilyGraph({ persons, founderIds: [1] });
+        const adminGraph = buildFamilyGraph({ persons, founderIds: [1], onAddChildClick: () => {} });
+        const readOnlyChild = readOnlyGraph.nodes.find((node) => node.id === '2');
+        const adminChild = adminGraph.nodes.find((node) => node.id === '2');
+
+        expect(adminChild.position.y).toBeGreaterThan(readOnlyChild.position.y);
+    });
+
     it('keeps grandchildren centered under their own branch', () => {
         const persons = [
             { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },

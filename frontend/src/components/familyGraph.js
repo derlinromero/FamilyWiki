@@ -4,11 +4,32 @@ const CARD_WIDTH = 176;
 const CARD_GAP = 88;
 const FAMILY_GAP = 96;
 const COUPLE_GAP = 80;
-const VERTICAL_SPACING = 190;
+const MIN_GENERATION_GAP = 76;
+const BASE_CARD_HEIGHT = 114;
+const FOUNDER_BADGE_HEIGHT = 18;
+const METADATA_LINE_HEIGHT = 16;
+const ACTION_HEIGHT = 34;
 
 const getUnionKey = (parentIds) => [...parentIds].sort((a, b) => a - b).join('-');
 
 const getFamilyKey = (parentIds) => getUnionKey(parentIds);
+
+const estimatePersonNodeHeight = ({
+    person,
+    isFounder,
+    visibleChildrenCount,
+    visibleProgenitorCount,
+    hasNodeActions,
+    isDisconnected,
+}) => (
+    BASE_CARD_HEIGHT
+    + (isFounder ? FOUNDER_BADGE_HEIGHT : 0)
+    + (person.birth_date ? METADATA_LINE_HEIGHT : 0)
+    + (visibleChildrenCount > 0 ? METADATA_LINE_HEIGHT : 0)
+    + (visibleProgenitorCount === 2 ? METADATA_LINE_HEIGHT : 0)
+    + (isDisconnected ? METADATA_LINE_HEIGHT : 0)
+    + (hasNodeActions ? ACTION_HEIGHT : 0)
+);
 
 const comparePeople = (peopleById) => (firstId, secondId) => {
     const first = peopleById[firstId];
@@ -180,14 +201,36 @@ export const buildFamilyGraph = ({
     const unionCenterByKey = {};
     const positionedPeople = new Set();
     const positionedFamilies = new Set();
+    const generationHeights = [];
+
+    const registerGenerationHeight = (personId, generation) => {
+        const person = visiblePeopleById[personId];
+        if (!person) return;
+
+        const isDisconnected = founderIds.length > 0
+            && !founderIdSet.has(personId)
+            && !descendantIds.has(personId);
+        const height = estimatePersonNodeHeight({
+            person,
+            isFounder: founderIdSet.has(personId),
+            visibleChildrenCount: (visibleChildrenByParent[personId] || []).length,
+            visibleProgenitorCount: getProgenitorIds(person).filter((parentId) => visiblePersonIds.has(parentId)).length,
+            hasNodeActions: Boolean(onAddChildClick),
+            isDisconnected,
+        });
+
+        generationHeights[generation] = Math.max(generationHeights[generation] || 0, height);
+    };
 
     const placePerson = (personId, centerX, generation) => {
         if (!visiblePeopleById[personId]) return;
         if (!positionedPeople.has(personId)) {
             positionByPersonId[personId] = {
                 x: centerX - CARD_WIDTH / 2,
-                y: generation * VERTICAL_SPACING,
+                y: generation,
+                generation,
             };
+            registerGenerationHeight(personId, generation);
             positionedPeople.add(personId);
         }
 
@@ -243,7 +286,8 @@ export const buildFamilyGraph = ({
             placePerson(secondParentId, rightCenter, parentGeneration);
             unionCenterByKey[familyKey] = {
                 x: unionCenterX,
-                y: (parentGeneration + 1) * VERTICAL_SPACING - 78,
+                parentGeneration,
+                childGeneration: parentGeneration + 1,
             };
         }
 
@@ -314,7 +358,7 @@ export const buildFamilyGraph = ({
     if (unpositionedPeople.length > 0) {
         const disconnectedGeneration = Math.max(
             0,
-            ...Object.values(positionByPersonId).map((position) => position.y / VERTICAL_SPACING)
+            ...Object.values(positionByPersonId).map((position) => position.generation)
         ) + 1;
         let disconnectedCursorX = -(
             unpositionedPeople.reduce((total, personId, index) => (
@@ -328,6 +372,33 @@ export const buildFamilyGraph = ({
             disconnectedCursorX += personWidth + FAMILY_GAP;
         });
     }
+
+    const generationOffsets = [];
+    generationHeights.forEach((height, generation) => {
+        if (generation === 0) {
+            generationOffsets[generation] = 0;
+            return;
+        }
+
+        const previousHeight = generationHeights[generation - 1] || BASE_CARD_HEIGHT;
+        generationOffsets[generation] = generationOffsets[generation - 1] + previousHeight + MIN_GENERATION_GAP;
+    });
+
+    Object.values(positionByPersonId).forEach((position) => {
+        position.y = generationOffsets[position.generation] || 0;
+    });
+
+    Object.entries(unionCenterByKey).forEach(([familyKey, unionCenter]) => {
+        const parentY = generationOffsets[unionCenter.parentGeneration] || 0;
+        const childY = generationOffsets[unionCenter.childGeneration] || (parentY + BASE_CARD_HEIGHT + MIN_GENERATION_GAP);
+        const parentHeight = generationHeights[unionCenter.parentGeneration] || BASE_CARD_HEIGHT;
+        const availableGap = Math.max(childY - (parentY + parentHeight), MIN_GENERATION_GAP);
+
+        unionCenterByKey[familyKey] = {
+            x: unionCenter.x,
+            y: parentY + parentHeight + Math.max(36, availableGap / 2),
+        };
+    });
 
     const nodes = visiblePersonIdList.map((personId) => {
         const person = peopleById[personId];
