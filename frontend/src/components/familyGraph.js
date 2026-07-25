@@ -17,14 +17,12 @@ const estimatePersonNodeHeight = ({
     person,
     isFounder,
     visibleChildrenCount,
-    visibleProgenitorCount,
     hasNodeActions,
     isDisconnected,
 }) => (
     BASE_CARD_HEIGHT
     + (person.birth_date ? METADATA_LINE_HEIGHT : 0)
     + (visibleChildrenCount > 0 ? METADATA_LINE_HEIGHT : 0)
-    + (visibleProgenitorCount === 2 ? METADATA_LINE_HEIGHT : 0)
     + (isDisconnected ? METADATA_LINE_HEIGHT : 0)
     + (hasNodeActions ? ACTION_HEIGHT : 0)
 );
@@ -231,7 +229,6 @@ export const buildFamilyGraph = ({
             person,
             isFounder: founderIdSet.has(personId),
             visibleChildrenCount: (visibleChildrenByParent[personId] || []).length,
-            visibleProgenitorCount: getProgenitorIds(person).filter((parentId) => visiblePersonIds.has(parentId)).length,
             hasNodeActions: Boolean(onAddChildClick),
             isDisconnected,
         });
@@ -432,7 +429,6 @@ export const buildFamilyGraph = ({
                 isDisconnected: founderIds.length > 0
                     && !founderIdSet.has(person.id)
                     && !descendantIds.has(person.id),
-                progenitorCount: getProgenitorIds(person).filter((parentId) => visiblePersonIds.has(parentId)).length,
                 childrenCount: (visibleChildrenByParent[person.id] || []).length,
                 onClick: () => onPersonClick(person),
                 onAddChild: onAddChildClick ? () => onAddChildClick(person) : null,

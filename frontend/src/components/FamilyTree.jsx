@@ -122,9 +122,6 @@ const PersonNode = ({ data }) => {
                         {data.childrenCount} hijo{data.childrenCount !== 1 ? 's' : ''}
                     </div>
                 )}
-                {data.progenitorCount === 2 && (
-                    <div className="text-xs text-slate-600">2 progenitores</div>
-                )}
                 {data.isDisconnected && (
                     <div className="text-xs font-medium text-red-700">Sin conectar</div>
                 )}
