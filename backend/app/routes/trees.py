@@ -1,4 +1,3 @@
-from collections import defaultdict, deque
 from io import StringIO
 import unicodedata
 
@@ -15,7 +14,6 @@ from app.utils.auth import get_current_user
 from app.models.user import User
 from app.models.tree import Tree
 from app.models.person import Person
-from app.models.relationship import Relationship
 from app.models.branch_link import BranchLink
 from app.schemas.tree import (
     TreeCreate,
@@ -28,10 +26,15 @@ from app.schemas.tree import (
 )
 from app.services.genealogy import (
     build_genealogy_maps,
-    get_descendant_ids_for_founders,
     get_founder_ids,
     validate_founders,
     validate_tree_genealogy,
+)
+from app.services.descendant_stats import (
+    DescendantStats,
+    get_person_descendant_stats_map,
+    get_tree_descendant_stats,
+    serialize_descendant_stats,
 )
 
 router = APIRouter(prefix="/trees", tags=["Trees"])
@@ -56,18 +59,20 @@ def build_children_map(tree_id: int, db: Session) -> dict[int, list[int]]:
     return children_by_parent
 
 
-def get_reachable_person_ids(root_person_id: int, children_map: dict[int, list[int]]) -> set[int]:
-    reachable: set[int] = set()
-    queue = deque([root_person_id])
-
-    while queue:
-        person_id = queue.popleft()
-        if person_id in reachable:
-            continue
-        reachable.add(person_id)
-        queue.extend(children_map.get(person_id, []))
-
-    return reachable
+def serialize_tree_with_stats(tree: Tree, db: Session) -> dict:
+    _, children_by_parent = build_genealogy_maps(tree.id, db)
+    return {
+        "id": tree.id,
+        "user_id": tree.user_id,
+        "name": tree.name,
+        "share_token": tree.share_token,
+        "root_person_id": tree.root_person_id,
+        "founder_person_1_id": tree.founder_person_1_id,
+        "founder_person_2_id": tree.founder_person_2_id,
+        **serialize_descendant_stats(get_tree_descendant_stats(tree, children_by_parent)),
+        "created_at": tree.created_at,
+        "updated_at": tree.updated_at,
+    }
 
 
 def sanitize_export_filename(name: str) -> str:
@@ -77,7 +82,38 @@ def sanitize_export_filename(name: str) -> str:
     return cleaned.strip("._") or "arbol"
 
 
-def build_tree_export_text(founder_ids: list[int], people_by_id: dict[int, Person], children_map: dict[int, list[int]]) -> str:
+def format_generation_label(generation: int, count: int) -> str:
+    if generation == 1:
+        return "hijo" if count == 1 else "hijos"
+    if generation == 2:
+        return "nieto" if count == 1 else "nietos"
+    if generation == 3:
+        return "bisnieto" if count == 1 else "bisnietos"
+    if generation == 4:
+        return "tataranieto" if count == 1 else "tataranietos"
+    if generation == 5:
+        return "chozno" if count == 1 else "choznos"
+    return f"{generation}ta generación"
+
+
+def format_descendant_stats_inline(stats: DescendantStats) -> str:
+    if not stats.descendants_total:
+        return "Sin descendientes registrados"
+
+    total_label = "descendiente" if stats.descendants_total == 1 else "descendientes"
+    generation_parts = [
+        f"{generation_count.count} {format_generation_label(generation_count.generation, generation_count.count)}"
+        for generation_count in stats.descendants_by_generation
+    ]
+    return f"{stats.descendants_total} {total_label} ({', '.join(generation_parts)})"
+
+
+def build_tree_export_text(
+    founder_ids: list[int],
+    people_by_id: dict[int, Person],
+    children_map: dict[int, list[int]],
+    tree_stats: DescendantStats,
+) -> str:
     missing_founder_ids = [
         founder_id
         for founder_id in founder_ids
@@ -110,13 +146,28 @@ def build_tree_export_text(founder_ids: list[int], people_by_id: dict[int, Perso
                 write_person(child_id, depth + 1)
 
     if len(founder_ids) == 1:
-        write_person(founder_ids[0], 0)
+        founder_id = founder_ids[0]
+        output.write(f"{people_by_id[founder_id].name}\n")
+        output.write(f"Descendencia del fundador: {format_descendant_stats_inline(tree_stats)}\n")
+        visited.add(founder_id)
+        child_ids = sorted(
+            [
+                child_id
+                for child_id in children_map.get(founder_id, [])
+                if child_id in people_by_id
+            ],
+            key=lambda child_id: (people_by_id[child_id].name.lower(), child_id)
+        )
+        output.write("\n")
+        for child_id in child_ids:
+            write_person(child_id, 1)
     else:
         founder_names = [
             people_by_id[founder_id].name
             for founder_id in founder_ids
         ]
         output.write(f"{' y '.join(founder_names)}\n")
+        output.write(f"Descendencia del núcleo fundador: {format_descendant_stats_inline(tree_stats)}\n")
         visited.update(founder_ids)
         direct_child_ids = sorted(
             {
@@ -127,6 +178,7 @@ def build_tree_export_text(founder_ids: list[int], people_by_id: dict[int, Perso
             },
             key=lambda child_id: (people_by_id[child_id].name.lower(), child_id)
         )
+        output.write("\n")
         for child_id in direct_child_ids:
             write_person(child_id, 1)
 
@@ -145,7 +197,7 @@ def get_user_trees(
     trees = db.query(Tree).filter(
         Tree.user_id == current_user.id
         ).all()
-    return trees
+    return [serialize_tree_with_stats(tree, db) for tree in trees]
 
 @router.post("", response_model=TreeResponse, status_code=status.HTTP_201_CREATED)
 def create_tree(
@@ -174,7 +226,7 @@ def create_tree(
     db.commit()
     db.refresh(new_tree)
 
-    return new_tree
+    return serialize_tree_with_stats(new_tree, db)
 
 @router.get("/{tree_id}", response_model=TreeResponse)
 def get_tree(
@@ -187,7 +239,8 @@ def get_tree(
     Solo el dueño puede verlo.
     """
 
-    return get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
+    tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
+    return serialize_tree_with_stats(tree, db)
 
 @router.put("/{tree_id}", response_model=TreeResponse)
 def update_tree(
@@ -208,7 +261,7 @@ def update_tree(
     db.commit()
     db.refresh(tree)
 
-    return tree
+    return serialize_tree_with_stats(tree, db)
 
 @router.delete("/{tree_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_tree(
@@ -257,7 +310,7 @@ def set_tree_root(
     validate_tree_genealogy(tree, db)
     db.commit()
     db.refresh(tree)
-    return tree
+    return serialize_tree_with_stats(tree, db)
 
 
 @router.put("/{tree_id}/founders", response_model=TreeResponse)
@@ -282,7 +335,7 @@ def set_tree_founders(
     validate_tree_genealogy(tree, db)
     db.commit()
     db.refresh(tree)
-    return tree
+    return serialize_tree_with_stats(tree, db)
 
 
 @router.get("/{tree_id}/branches", response_model=List[TreeBranchSummary])
@@ -318,16 +371,17 @@ def get_tree_branches(
         BranchLink.root_person_id.in_(direct_children_ids)
     ).all()
     branch_links_by_root = {branch_link.root_person_id: branch_link for branch_link in branch_links}
+    stats_by_person_id = get_person_descendant_stats_map(tree, direct_children_ids, children_map)
 
     summaries: list[TreeBranchSummary] = []
     for child_id in direct_children_ids:
         branch_link = branch_links_by_root.get(child_id)
-        descendants_count = max(0, len(get_reachable_person_ids(child_id, children_map)) - 1)
+        branch_stats = stats_by_person_id[child_id]
         summaries.append(
             TreeBranchSummary(
                 person_id=child_id,
                 name=person_names.get(child_id, "Desconocido"),
-                descendants_count=descendants_count,
+                descendants_total=branch_stats.descendants_total or 0,
                 branch_link=(
                     TreeBranchSummary.BranchLinkSummary(
                         id=branch_link.id,
@@ -367,7 +421,8 @@ def export_tree_as_text(
 
     people_by_id = {person.id: person for person in persons}
     children_map = build_children_map(tree_id, db)
-    export_text = build_tree_export_text(founder_ids, people_by_id, children_map)
+    tree_stats = get_tree_descendant_stats(tree, children_map)
+    export_text = build_tree_export_text(founder_ids, people_by_id, children_map, tree_stats)
 
     filename = f"{sanitize_export_filename(tree.name)}.txt"
     headers = {

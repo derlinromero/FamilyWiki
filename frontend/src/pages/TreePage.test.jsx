@@ -55,18 +55,20 @@ const baseTree = {
     root_person_id: 1,
     founder_person_1_id: 1,
     founder_person_2_id: 2,
+    descendants_total: 1,
+    descendants_by_generation: [{ generation: 1, count: 1 }],
 };
 
 const basePersons = [
-    { id: 1, name: 'Abuela', gender: 'female', birth_date: '1940-01-01', progenitor_ids: [], children_ids: [3] },
-    { id: 2, name: 'Abuelo', gender: 'male', birth_date: '1938-01-01', progenitor_ids: [], children_ids: [3] },
-    { id: 3, name: 'Hijo', gender: 'male', birth_date: '1970-01-01', progenitor_ids: [1, 2], children_ids: [] },
+    { id: 1, name: 'Abuela', gender: 'female', birth_date: '1940-01-01', progenitor_ids: [], children_ids: [3], descendants_total: 1, descendants_by_generation: [{ generation: 1, count: 1 }] },
+    { id: 2, name: 'Abuelo', gender: 'male', birth_date: '1938-01-01', progenitor_ids: [], children_ids: [3], descendants_total: 1, descendants_by_generation: [{ generation: 1, count: 1 }] },
+    { id: 3, name: 'Hijo', gender: 'male', birth_date: '1970-01-01', progenitor_ids: [1, 2], children_ids: [], descendants_total: 0, descendants_by_generation: [] },
 ];
 
 function mockTreeData({
     tree = baseTree,
     persons = basePersons,
-    branches = [{ person_id: 3, name: 'Hijo', descendants_count: 0 }],
+    branches = [{ person_id: 3, name: 'Hijo', descendants_total: 0 }],
 } = {}) {
     apiMocks.getTree.mockResolvedValue({ data: tree });
     apiMocks.getTreePersons.mockResolvedValue({ data: persons });
@@ -113,7 +115,10 @@ describe('TreePage V2 visualization', () => {
         expect(screen.getAllByText('Abuela').length).toBeGreaterThan(0);
         expect(screen.getAllByText('Abuelo').length).toBeGreaterThan(0);
         expect(screen.getByText('Ramas principales')).toBeInTheDocument();
-        expect(screen.getByText('0 descendientes debajo de esta rama')).toBeInTheDocument();
+        expect(screen.getByText('Sin descendientes registrados debajo de esta rama')).toBeInTheDocument();
+        expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();
+        expect(screen.getByText('1 descendiente')).toBeInTheDocument();
+        expect(screen.getByText('1 hijo')).toBeInTheDocument();
         expect(screen.getByTestId('family-tree')).toHaveTextContent('3 personas · 2 fundadores');
         expect(screen.queryByText('Progenitores externos')).not.toBeInTheDocument();
     });
@@ -374,17 +379,17 @@ describe('TreePage V2 visualization', () => {
 
     it('generates and copies a private branch link', async () => {
         mockTreeData({
-            branches: [{ person_id: 3, name: 'Hijo', descendants_count: 0, branch_link: null }],
+            branches: [{ person_id: 3, name: 'Hijo', descendants_total: 0, branch_link: null }],
         });
         apiMocks.getTreeBranches
             .mockResolvedValueOnce({
-                data: [{ person_id: 3, name: 'Hijo', descendants_count: 0, branch_link: null }],
+                data: [{ person_id: 3, name: 'Hijo', descendants_total: 0, branch_link: null }],
             })
             .mockResolvedValueOnce({
                 data: [{
                     person_id: 3,
                     name: 'Hijo',
-                    descendants_count: 0,
+                    descendants_total: 0,
                     branch_link: { id: 9, token: 'abc123', status: 'draft', published_at: null, locked_at: null },
                 }],
             });
@@ -415,7 +420,7 @@ describe('TreePage V2 visualization', () => {
             branches: [{
                 person_id: 3,
                 name: 'Hijo',
-                descendants_count: 0,
+                descendants_total: 0,
                 branch_link: { id: 9, token: 'abc123', status: 'published', published_at: '2026-06-19T10:00:00', locked_at: null },
             }],
         });

@@ -117,8 +117,8 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(
             branches.json(),
             [
-                {"person_id": child_a.json()["id"], "name": "Hijo A", "descendants_count": 1, "branch_link": None},
-                {"person_id": child_b.json()["id"], "name": "Hijo B", "descendants_count": 0, "branch_link": None},
+                {"person_id": child_a.json()["id"], "name": "Hijo A", "descendants_total": 1, "branch_link": None},
+                {"person_id": child_b.json()["id"], "name": "Hijo B", "descendants_total": 0, "branch_link": None},
             ],
         )
 
@@ -194,8 +194,8 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(
             branches.json(),
             [
-                {"person_id": created_ids[0], "name": "Desc 1", "descendants_count": 7, "branch_link": None},
-                {"person_id": sibling.json()["id"], "name": "Rama Corta", "descendants_count": 0, "branch_link": None},
+                {"person_id": created_ids[0], "name": "Desc 1", "descendants_total": 7, "branch_link": None},
+                {"person_id": sibling.json()["id"], "name": "Rama Corta", "descendants_total": 0, "branch_link": None},
             ],
         )
 
@@ -213,7 +213,11 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(
             response.text.strip(),
-            "Abuela\n- Ana\n  - Clara\n- Beto",
+            "Abuela\n"
+            "Descendencia del fundador: 3 descendientes (2 hijos, 1 nieto)\n\n"
+            "- Ana\n"
+            "  - Clara\n"
+            "- Beto",
         )
         self.assertIn('attachment; filename="Arbol_Exportable.txt"', response.headers["content-disposition"])
 
@@ -234,7 +238,10 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(
             response.text.strip(),
-            "Ana y Luis\n- Carlos\n- Maria",
+            "Ana y Luis\n"
+            "Descendencia del núcleo fundador: 2 descendientes (2 hijos)\n\n"
+            "- Carlos\n"
+            "- Maria",
         )
 
     def test_export_tree_requires_founder(self):

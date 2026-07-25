@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SharedTreePage from './SharedTreePage';
@@ -11,9 +11,14 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../services/api', () => apiMocks);
 
 vi.mock('../components/FamilyTree', () => ({
-    default: ({ persons, founderIds, readOnly }) => (
+    default: ({ persons, founderIds, readOnly, onPersonClick }) => (
         <div data-testid="shared-family-tree">
             {persons.length} personas · {founderIds.length} fundadores · {readOnly ? 'solo lectura' : 'editable'}
+            {persons.map((person) => (
+                <button key={person.id} type="button" onClick={() => onPersonClick(person)}>
+                    {person.name}
+                </button>
+            ))}
         </div>
     ),
 }));
@@ -41,11 +46,13 @@ describe('SharedTreePage', () => {
                     name: 'Árbol Compartido',
                     founder_person_1_id: 1,
                     founder_person_2_id: 2,
+                    descendants_total: 1,
+                    descendants_by_generation: [{ generation: 1, count: 1 }],
                 },
                 persons: [
-                    { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
-                    { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
-                    { id: 3, name: 'Carlos', gender: 'male', progenitor_ids: [1, 2] },
+                    { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [], descendants_total: 1, descendants_by_generation: [{ generation: 1, count: 1 }] },
+                    { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [], descendants_total: 1, descendants_by_generation: [{ generation: 1, count: 1 }] },
+                    { id: 3, name: 'Carlos', gender: 'male', progenitor_ids: [1, 2], descendants_total: 0, descendants_by_generation: [] },
                 ],
             },
         });
@@ -54,6 +61,15 @@ describe('SharedTreePage', () => {
 
         expect(await screen.findByText('Árbol Compartido')).toBeInTheDocument();
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
+        expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();
+        expect(screen.getByText('1 descendiente')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Ana' }));
+        expect(screen.getByText('Persona seleccionada')).toBeInTheDocument();
+        expect(screen.getAllByText('Descendencia del núcleo fundador').length).toBeGreaterThan(0);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Carlos' }));
+        expect(screen.getByText('Sin descendientes registrados')).toBeInTheDocument();
         expect(screen.queryByText('Estás viendo un árbol genealógico compartido')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Crear mi Árbol' })).not.toBeInTheDocument();
         expect(screen.queryByText('¿Quieres crear tu propio árbol genealógico?')).not.toBeInTheDocument();

@@ -195,7 +195,7 @@ class Phase2BranchLinksTests(unittest.TestCase):
                 {
                     "person_id": child["id"],
                     "name": "Hijo",
-                    "descendants_count": 0,
+                    "descendants_total": 0,
                     "branch_link": {
                         "id": payload["id"],
                         "token": payload["token"],

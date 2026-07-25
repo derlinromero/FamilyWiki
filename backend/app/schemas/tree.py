@@ -1,5 +1,11 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
+
+
+class DescendantGenerationResponse(BaseModel):
+    generation: int
+    count: int
+
 
 class TreeCreate(BaseModel):
     """Datos para crear un árbol"""
@@ -18,6 +24,8 @@ class TreeResponse(BaseModel):
     root_person_id: int | None = None
     founder_person_1_id: int | None = None
     founder_person_2_id: int | None = None
+    descendants_total: int = 0
+    descendants_by_generation: list[DescendantGenerationResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -31,6 +39,8 @@ class TreeListResponse(BaseModel):
     root_person_id: int | None = None
     founder_person_1_id: int | None = None
     founder_person_2_id: int | None = None
+    descendants_total: int = 0
+    descendants_by_generation: list[DescendantGenerationResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -60,5 +70,5 @@ class TreeBranchSummary(BaseModel):
     """Resumen de una rama principal del árbol"""
     person_id: int
     name: str
-    descendants_count: int
+    descendants_total: int
     branch_link: BranchLinkSummary | None = None

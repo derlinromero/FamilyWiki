@@ -18,6 +18,7 @@ import {
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import PhotoUploader from '../components/PhotoUploader';
 import ShareModal from '../components/ShareModal';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
@@ -75,6 +76,7 @@ const TreePage = () => {
 
     const [showAddModal, setShowAddModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
+    const [showEditFields, setShowEditFields] = useState(false);
     const [showAddChildModal, setShowAddChildModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedPerson, setSelectedPerson] = useState(null);
@@ -197,6 +199,10 @@ const TreePage = () => {
         () => new Set(externalProgenitors.map((person) => person.id)),
         [externalProgenitors]
     );
+    const selectedPersonDetails = selectedPerson ? personsById[selectedPerson.id] || selectedPerson : null;
+    const selectedPersonStatsTitle = selectedPersonDetails && founderIds.includes(selectedPersonDetails.id) && founderIds.length === 2
+        ? 'Descendencia del núcleo fundador'
+        : 'Descendencia';
     const getVisibleProgenitorIds = (person) => (
         getProgenitorIds(person).filter((progenitorId) => !externalProgenitorIds.has(progenitorId))
     );
@@ -365,6 +371,7 @@ const TreePage = () => {
             progenitor_2_id: progenitorIds[1] ? String(progenitorIds[1]) : '',
         });
         setErrors({});
+        setShowEditFields(false);
         setShowEditModal(true);
     };
 
@@ -871,7 +878,9 @@ const TreePage = () => {
                                         <div>
                                             <p className="font-medium text-gray-800">{branch.name}</p>
                                             <p className="text-sm text-gray-500">
-                                                {branch.descendants_count} descendiente{branch.descendants_count === 1 ? '' : 's'} debajo de esta rama
+                                                {branch.descendants_total
+                                                    ? `${branch.descendants_total} descendiente${branch.descendants_total === 1 ? '' : 's'} debajo de esta rama`
+                                                    : 'Sin descendientes registrados debajo de esta rama'}
                                             </p>
                                             <p className="text-xs text-gray-500 mt-1">
                                                 Estado: {branch.branch_link?.status || 'sin link'}
@@ -946,8 +955,10 @@ const TreePage = () => {
                             <p className="text-2xl font-bold text-gray-800">{founderIds.length}</p>
                         </div>
                         <div className="bg-white rounded-lg shadow p-4">
-                            <p className="text-sm text-gray-500">Total de descendientes</p>
-                            <p className="text-2xl font-bold text-gray-800">{descendantsByFounder.size}</p>
+                            <p className="text-sm text-gray-500">
+                                {founderIds.length === 1 ? 'Descendencia del fundador' : 'Descendencia del núcleo fundador'}
+                            </p>
+                            <CompactDescendantStats statsSource={tree} />
                         </div>
                         <div className="bg-white rounded-lg shadow p-4">
                             <p className="text-sm text-gray-500">Personas sin conectar</p>
@@ -1094,7 +1105,7 @@ const TreePage = () => {
                 </div>
             )}
 
-            {showEditModal && selectedPerson && (
+            {showEditModal && selectedPersonDetails && (
                 <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
                     <div
                         className="w-screen bg-black bg-opacity-30"
@@ -1105,7 +1116,7 @@ const TreePage = () => {
                             <div className="flex items-start justify-between gap-4 mb-5">
                                 <div>
                                     <h2 className="text-2xl font-bold text-gray-900">Editar Persona</h2>
-                                    <p className="mt-1 text-sm text-gray-500">Persona #{selectedPerson.id}</p>
+                                    <p className="mt-1 text-sm text-gray-500">Persona #{selectedPersonDetails.id}</p>
                                 </div>
                                 <button
                                     type="button"
@@ -1117,90 +1128,38 @@ const TreePage = () => {
                             </div>
 
                             <div className="mb-5 flex flex-wrap gap-2">
-                                {founderIds.includes(selectedPerson.id) && (
+                                {founderIds.includes(selectedPersonDetails.id) && (
                                     <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
                                         Fundador
                                     </span>
                                 )}
-                                {disconnectedPersons.some((person) => person.id === selectedPerson.id) && (
+                                {disconnectedPersons.some((person) => person.id === selectedPersonDetails.id) && (
                                     <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800">
                                         Sin conectar
                                     </span>
                                 )}
-                                {descendantsByFounder.has(selectedPerson.id) && (
+                                {descendantsByFounder.has(selectedPersonDetails.id) && (
                                     <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
                                         Descendiente
                                     </span>
                                 )}
                             </div>
 
-                            <form onSubmit={handleEditPerson} className="space-y-4">
+                            <div className="space-y-4">
                                 <PhotoUploader
-                                    name={selectedPerson.name}
-                                    photoUrl={selectedPerson.photo_url}
-                                    requestUpload={(payload) => createPersonPhotoUpload(treeId, selectedPerson.id, payload)}
-                                    commitPhoto={(photoUrl) => commitPersonPhoto(treeId, selectedPerson.id, photoUrl)}
-                                    removePhoto={() => removePersonPhoto(treeId, selectedPerson.id)}
+                                    name={selectedPersonDetails.name}
+                                    photoUrl={selectedPersonDetails.photo_url}
+                                    requestUpload={(payload) => createPersonPhotoUpload(treeId, selectedPersonDetails.id, payload)}
+                                    commitPhoto={(photoUrl) => commitPersonPhoto(treeId, selectedPersonDetails.id, photoUrl)}
+                                    removePhoto={() => removePersonPhoto(treeId, selectedPersonDetails.id)}
                                     onPhotoChange={handleSelectedPersonPhotoChange}
                                     disabled={submitting}
                                 />
 
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Nombre <span className="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        name="name"
-                                        value={formData.name}
-                                        onChange={handleInputChange}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.name ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        }`}
-                                        placeholder="Ej: Juan Pérez"
-                                    />
-                                    {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Género <span className="text-red-500">*</span>
-                                    </label>
-                                    <select
-                                        name="gender"
-                                        value={formData.gender}
-                                        onChange={handleInputChange}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.gender ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        }`}
-                                    >
-                                        <option value="">Seleccionar género</option>
-                                        <option value="male">Masculino</option>
-                                        <option value="female">Femenino</option>
-                                    </select>
-                                    {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                                        Fecha de nacimiento <span className="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        type="date"
-                                        name="birth_date"
-                                        aria-label="Fecha de nacimiento"
-                                        value={formData.birth_date}
-                                        max={getTodayIsoDate()}
-                                        onChange={handleInputChange}
-                                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
-                                            errors.birth_date ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
-                                        }`}
-                                    />
-                                    {formData.birth_date && !errors.birth_date && (
-                                        <p className="text-gray-500 text-sm mt-1">{formatLongBirthDate(formData.birth_date)}</p>
-                                    )}
-                                    {errors.birth_date && <p className="text-red-500 text-sm mt-1">{errors.birth_date}</p>}
-                                </div>
+                                <DetailedDescendantStats
+                                    statsSource={selectedPersonDetails}
+                                    title={selectedPersonStatsTitle}
+                                />
 
                                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
                                     <p className="text-sm font-medium text-gray-700">Progenitores actuales</p>
@@ -1225,11 +1184,87 @@ const TreePage = () => {
                                     )}
                                 </div>
 
-                                {errors.submit && (
-                                    <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
-                                        {errors.submit}
-                                    </div>
-                                )}
+                                <details
+                                    open={showEditFields}
+                                    onToggle={(event) => setShowEditFields(event.currentTarget.open)}
+                                    className="rounded-lg border border-gray-200 bg-white"
+                                >
+                                    <summary className="cursor-pointer list-none rounded-lg border border-gray-300 px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-50">
+                                        Editar datos
+                                    </summary>
+                                    <form onSubmit={handleEditPerson} className="space-y-4 border-t border-gray-200 p-3">
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                                                Nombre <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                name="name"
+                                                value={formData.name}
+                                                onChange={handleInputChange}
+                                                className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                    errors.name ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                                }`}
+                                                placeholder="Ej: Juan Pérez"
+                                            />
+                                            {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                                                Género <span className="text-red-500">*</span>
+                                            </label>
+                                            <select
+                                                name="gender"
+                                                value={formData.gender}
+                                                onChange={handleInputChange}
+                                                className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                    errors.gender ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                                }`}
+                                            >
+                                                <option value="">Seleccionar género</option>
+                                                <option value="male">Masculino</option>
+                                                <option value="female">Femenino</option>
+                                            </select>
+                                            {errors.gender && <p className="text-red-500 text-sm mt-1">{errors.gender}</p>}
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                                                Fecha de nacimiento <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="date"
+                                                name="birth_date"
+                                                aria-label="Fecha de nacimiento"
+                                                value={formData.birth_date}
+                                                max={getTodayIsoDate()}
+                                                onChange={handleInputChange}
+                                                className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                                                    errors.birth_date ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'
+                                                }`}
+                                            />
+                                            {formData.birth_date && !errors.birth_date && (
+                                                <p className="text-gray-500 text-sm mt-1">{formatLongBirthDate(formData.birth_date)}</p>
+                                            )}
+                                            {errors.birth_date && <p className="text-red-500 text-sm mt-1">{errors.birth_date}</p>}
+                                        </div>
+
+                                        {errors.submit && (
+                                            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
+                                                {errors.submit}
+                                            </div>
+                                        )}
+
+                                        <button
+                                            type="submit"
+                                            className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                                            disabled={submitting}
+                                        >
+                                            {submitting ? 'Guardando...' : 'Guardar cambios'}
+                                        </button>
+                                    </form>
+                                </details>
 
                                 <div className="grid gap-3 pt-2">
                                     <button
@@ -1239,13 +1274,6 @@ const TreePage = () => {
                                         disabled={submitting}
                                     >
                                         Agregar hijo
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                                        disabled={submitting}
-                                    >
-                                        {submitting ? 'Guardando...' : 'Guardar cambios'}
                                     </button>
                                     <button
                                         type="button"
@@ -1259,7 +1287,7 @@ const TreePage = () => {
                                         Eliminar persona
                                     </button>
                                 </div>
-                            </form>
+                            </div>
                         </div>
                     </aside>
                 </div>

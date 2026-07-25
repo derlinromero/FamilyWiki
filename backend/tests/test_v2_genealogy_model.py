@@ -89,6 +89,81 @@ class V2GenealogyModelTests(unittest.TestCase):
         self.assertEqual(response.json()["founder_person_2_id"], founder_2["id"])
         self.assertEqual(response.json()["root_person_id"], founder_1["id"])
 
+    def test_tree_descendant_stats_count_all_generations_without_duplicates(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+
+        shared_child = self.create_person(
+            tree["id"],
+            "Carlos",
+            progenitor_ids=[founder_1["id"], founder_2["id"]],
+        )
+        founder_1_child = self.create_person(tree["id"], "Marta", gender="female", progenitor_ids=[founder_1["id"]])
+        founder_2_child = self.create_person(tree["id"], "Pedro", progenitor_ids=[founder_2["id"]])
+        grandchild = self.create_person(tree["id"], "Nora", gender="female", progenitor_ids=[shared_child["id"]])
+        great_grandchild = self.create_person(tree["id"], "Leo", progenitor_ids=[grandchild["id"]])
+        self.create_person(tree["id"], "Suelta", gender="female")
+
+        response = self.client.get(f"/trees/{tree['id']}")
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["descendants_total"], 5)
+        self.assertEqual(
+            payload["descendants_by_generation"],
+            [
+                {"generation": 1, "count": 3},
+                {"generation": 2, "count": 1},
+                {"generation": 3, "count": 1},
+            ],
+        )
+
+        people_response = self.client.get(f"/trees/{tree['id']}/persons")
+        self.assertEqual(people_response.status_code, 200, people_response.text)
+        people_by_id = {person["id"]: person for person in people_response.json()}
+
+        self.assertEqual(people_by_id[founder_1["id"]]["descendants_total"], 5)
+        self.assertEqual(people_by_id[founder_2["id"]]["descendants_total"], 5)
+        self.assertEqual(people_by_id[shared_child["id"]]["descendants_total"], 2)
+        self.assertEqual(
+            people_by_id[shared_child["id"]]["descendants_by_generation"],
+            [
+                {"generation": 1, "count": 1},
+                {"generation": 2, "count": 1},
+            ],
+        )
+        self.assertEqual(people_by_id[founder_1_child["id"]]["descendants_total"], 0)
+        self.assertEqual(people_by_id[founder_2_child["id"]]["descendants_total"], 0)
+        self.assertEqual(people_by_id[great_grandchild["id"]]["descendants_total"], 0)
+
+    def test_external_progenitor_stats_do_not_apply_but_child_counts_for_nucleus(self):
+        tree = self.create_tree()
+        founder_1 = self.create_person(tree["id"], "Ana", gender="female")
+        founder_2 = self.create_person(tree["id"], "Luis", gender="male")
+        self.assertEqual(self.set_founders(tree["id"], founder_1["id"], founder_2["id"]).status_code, 200)
+        child = self.create_person(tree["id"], "Carlos", progenitor_ids=[founder_1["id"], founder_2["id"]])
+        external = self.create_person(tree["id"], "Sofia", gender="female")
+        external_child = self.create_person(tree["id"], "Nora", gender="female", progenitor_ids=[child["id"], external["id"]])
+
+        tree_response = self.client.get(f"/trees/{tree['id']}")
+        self.assertEqual(tree_response.status_code, 200, tree_response.text)
+        self.assertEqual(tree_response.json()["descendants_total"], 2)
+        self.assertEqual(
+            tree_response.json()["descendants_by_generation"],
+            [
+                {"generation": 1, "count": 1},
+                {"generation": 2, "count": 1},
+            ],
+        )
+
+        people_response = self.client.get(f"/trees/{tree['id']}/persons")
+        self.assertEqual(people_response.status_code, 200, people_response.text)
+        people_by_id = {person["id"]: person for person in people_response.json()}
+        self.assertIsNone(people_by_id[external["id"]]["descendants_total"])
+        self.assertEqual(people_by_id[external["id"]]["descendants_by_generation"], [])
+        self.assertEqual(people_by_id[external_child["id"]]["descendants_total"], 0)
+
     def test_person_can_have_two_progenitors_and_response_exposes_ids(self):
         tree = self.create_tree()
         founder_1 = self.create_person(tree["id"], "Ana", gender="female")

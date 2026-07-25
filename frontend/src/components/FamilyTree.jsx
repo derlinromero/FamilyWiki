@@ -239,7 +239,7 @@ const FamilyTree = forwardRef(({
         buildFamilyGraph({
             persons: treePersons,
             founderIds,
-            onPersonClick: readOnly ? () => {} : onPersonClick,
+            onPersonClick: onPersonClick || (() => {}),
             onAddChildClick: readOnly || !showNodeActions ? null : onAddChildClick,
         })
     ), [founderIds, onPersonClick, onAddChildClick, readOnly, showNodeActions]);

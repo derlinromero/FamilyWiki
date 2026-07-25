@@ -26,6 +26,9 @@
 - RF-22: La UI admin actual debe agregar hijos desde tarjeta sin exponer selección de segundo progenitor.
 - RF-23: El backend debe conservar soporte para segundo progenitor existente o creado inline vía API.
 - RF-24: El canvas principal no debe mostrar progenitores externos posteriores a fundadores.
+- RF-25: El sistema debe calcular la descendencia total del fundador o núcleo fundador sin duplicar personas.
+- RF-26: El sistema debe exponer estadísticas de descendencia por generación para cada persona dentro del núcleo fundador.
+- RF-27: La vista pública de árbol debe mostrar estadísticas de descendencia en modo solo lectura.
 
 ## Requerimientos No Funcionales
 
@@ -40,6 +43,7 @@
 - RNF-09: El borrador colaborativo no debe tocar `persons` ni `relationships` hasta publicar.
 - RNF-10: La UI de colaboración debe ser utilizable sin requerir manipulación directa del grafo.
 - RNF-11: La vista pública de colaboración debe advertir antes de abandonar la página si hay cambios locales sin persistir.
+- RNF-12: El backend debe ser la fuente oficial de conteos de descendencia y debe calcularlos desde relaciones actuales.
 
 ## Restricciones De Dominio
 
@@ -50,3 +54,5 @@
 - RD-05: `name` es el único dato obligatorio en el flujo colaborativo.
 - RD-06: El colaborador solo puede trabajar sobre descendientes nuevos de su rama.
 - RD-07: La comparación de duplicados se limita a siblings bajo el mismo padre dentro del borrador.
+- RD-08: Personas auxiliares, sueltas o progenitores externos fuera del núcleo fundador no muestran estadísticas de descendencia.
+- RD-09: Una persona alcanzable por varias rutas se cuenta una sola vez, en la generación más cercana.
