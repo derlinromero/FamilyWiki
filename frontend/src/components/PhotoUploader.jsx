@@ -36,6 +36,7 @@ const PhotoUploader = ({
     removePhoto,
     onPhotoChange,
     disabled = false,
+    helperText = 'Opcional, circular en el árbol.',
 }) => {
     const fileInputRef = useRef(null);
     const [imageSrc, setImageSrc] = useState('');
@@ -131,7 +132,7 @@ const PhotoUploader = ({
                 </div>
                 <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-gray-800">Foto</p>
-                    <p className="text-xs text-gray-500">Opcional, circular en el árbol.</p>
+                    <p className="text-xs text-gray-500">{helperText}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
                         <button
                             type="button"

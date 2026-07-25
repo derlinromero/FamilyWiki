@@ -13,15 +13,13 @@ import {
 } from '../services/api';
 import { buildDraftFamilyTreePreview, buildDraftGraph } from './branchDraftPreview';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
+import { getInitials } from '../utils/photos';
 
-const branchRequestCache = new Map();
 const AUTOSAVE_DELAY_MS = 1000;
+const ROOT_KEY = '__ROOT__';
 
 function loadCachedBranch(token) {
-    if (!branchRequestCache.has(token)) {
-        branchRequestCache.set(token, getPublicBranch(token));
-    }
-    return branchRequestCache.get(token);
+    return getPublicBranch(token);
 }
 
 function createLocalKey() {
@@ -33,6 +31,29 @@ function createLocalKey() {
 
 function normalizeName(name) {
     return name.trim().replace(/\s+/g, ' ');
+}
+
+function normalizeDraftPerson(person) {
+    return {
+        ...person,
+        gender: person.gender ?? null,
+        birth_date: person.birth_date ?? null,
+        photo_url: person.photo_url ?? null,
+        photo_unavailable: Boolean(person.photo_unavailable),
+    };
+}
+
+function normalizeDraft(draft) {
+    return {
+        persons: (draft?.persons || []).map(normalizeDraftPerson),
+        relationships: draft?.relationships || [],
+    };
+}
+
+function getGenderLabel(gender) {
+    if (gender === 'male') return 'Masculino';
+    if (gender === 'female') return 'Femenino';
+    return 'Pendiente';
 }
 
 function hasPath(childrenByParent, fromKey, toKey) {
@@ -77,7 +98,7 @@ function collectDuplicateNameWarnings(rootPerson, draft) {
         const normalizedChildName = normalizeName(child.name).toLowerCase();
         const seenNames = namesByParent.get(parentKey) || new Set();
         if (seenNames.has(normalizedChildName)) {
-            const parentName = parentKey === null ? rootPerson.name : personsByKey[parentKey]?.name || 'este progenitor';
+            const parentName = parentKey === null ? rootPerson.name : personsByKey[parentKey]?.name || 'esta persona';
             warnings.push(`Hay más de una persona llamada ${child.name} bajo ${parentName}.`);
         }
         seenNames.add(normalizedChildName);
@@ -97,18 +118,18 @@ function collectDraftValidationIssues(rootPerson, draft) {
         const relationshipKey = `${parentKey ?? '__ROOT__'}:${relationship.child_key}`;
         const child = personsByKey[relationship.child_key];
         if (!child) {
-            issues.push(`Relación inválida: no existe la persona ${relationship.child_key}.`);
+            issues.push('Hay una relación familiar incompleta.');
             return;
         }
         if (parentKey !== null && !personsByKey[parentKey]) {
-            issues.push(`Relación inválida: no existe el progenitor ${parentKey}.`);
+            issues.push('Hay una relación familiar con un padre o madre que no existe.');
             return;
         }
         if (parentKey === relationship.child_key) {
-            issues.push('Una persona no puede ser su propio progenitor.');
+            issues.push('Una persona no puede ser su propio padre o madre.');
         }
         if (seenRelationships.has(relationshipKey)) {
-            issues.push('No se permiten relaciones duplicadas en el borrador.');
+            issues.push('Hay una relación familiar duplicada.');
         }
         seenRelationships.add(relationshipKey);
     });
@@ -119,7 +140,7 @@ function collectDraftValidationIssues(rootPerson, draft) {
         }
         const parents = parentsByChild.get(person.local_key) || [];
         if (parents.length < 1) {
-            issues.push(`${person.name} debe tener al menos un progenitor dentro de la rama.`);
+            issues.push(`${person.name} debe estar conectado a la rama.`);
         }
         if (parents.length > 2) {
             issues.push(`${person.name} no puede tener más de dos progenitores.`);
@@ -149,16 +170,20 @@ function collectDraftValidationIssues(rootPerson, draft) {
     return Array.from(new Set(issues));
 }
 
-function collectDraftPublishIssues(draft) {
+function collectPersonPublishIssues(person) {
     const issues = [];
+    if (!normalizeName(person.name)) issues.push('Falta nombre');
+    if (!person.gender) issues.push('Falta género');
+    if (!person.birth_date) issues.push('Falta fecha');
+    if (!person.photo_url && !person.photo_unavailable) issues.push('Falta foto o marcar "No tengo foto"');
+    if (person.birth_date && isFutureIsoDate(person.birth_date)) issues.push('Fecha futura');
+    return issues;
+}
 
-    draft.persons.forEach((person) => {
-        if (!person.birth_date) {
-            issues.push(`${person.name} debe tener fecha de nacimiento antes de publicar.`);
-        }
-    });
-
-    return Array.from(new Set(issues));
+function collectDraftPublishIssues(draft) {
+    return draft.persons.flatMap((person) => (
+        collectPersonPublishIssues(person).map((issue) => `${person.name || 'Una persona'}: ${issue}.`)
+    ));
 }
 
 function removeDraftSubtree(draft, rootKey) {
@@ -179,32 +204,59 @@ function removeDraftSubtree(draft, rootKey) {
     };
 }
 
-function getParentOptions(rootPerson, draft) {
-    return [
-        { value: '__ROOT__', label: `${rootPerson.name} (raíz de la rama)` },
-        ...draft.persons.map((person) => ({ value: person.local_key, label: person.name })),
-    ];
+function getOrderedFamilyItems(rootPerson, draft) {
+    const { personsByKey, childrenByParent } = buildDraftGraph(draft);
+    const items = [{
+        key: ROOT_KEY,
+        name: rootPerson.name,
+        gender: rootPerson.gender,
+        birth_date: rootPerson.birth_date,
+        photo_url: rootPerson.photo_url,
+        depth: 0,
+        isRoot: true,
+        issues: [],
+    }];
+    const visited = new Set();
+
+    const visit = (parentKey, depth) => {
+        (childrenByParent.get(parentKey) || []).forEach((childKey) => {
+            if (visited.has(childKey)) return;
+            const person = personsByKey[childKey];
+            if (!person) return;
+            visited.add(childKey);
+            items.push({
+                ...person,
+                key: childKey,
+                depth,
+                isRoot: false,
+                issues: collectPersonPublishIssues(person),
+            });
+            visit(childKey, depth + 1);
+        });
+    };
+
+    visit(null, 1);
+
+    draft.persons.forEach((person) => {
+        if (!visited.has(person.local_key)) {
+            items.push({
+                ...person,
+                key: person.local_key,
+                depth: 1,
+                isRoot: false,
+                disconnected: true,
+                issues: collectPersonPublishIssues(person),
+            });
+        }
+    });
+
+    return items;
 }
 
-function getInitialInterviewState(draft) {
-    return {
-        currentParentKey: null,
-        pendingParentKeys: draft.persons.map((person) => person.local_key),
-        completedParentKeys: [],
-    };
-}
-
-function reconcileInterviewState(currentState, savedDraft) {
-    const existingKeys = new Set(savedDraft.persons.map((person) => person.local_key));
-    const currentParentKey = currentState.currentParentKey === null || existingKeys.has(currentState.currentParentKey)
-        ? currentState.currentParentKey
-        : null;
-
-    return {
-        currentParentKey,
-        pendingParentKeys: currentState.pendingParentKeys.filter((key) => existingKeys.has(key)),
-        completedParentKeys: currentState.completedParentKeys.filter((key) => existingKeys.has(key)),
-    };
+function getParentsForPerson(rootPerson, personsByKey, parentsByChild, localKey) {
+    return (parentsByChild.get(localKey) || []).map((parentKey) => (
+        parentKey === null ? rootPerson : personsByKey[parentKey]
+    )).filter(Boolean);
 }
 
 const BranchPage = () => {
@@ -212,17 +264,10 @@ const BranchPage = () => {
     const navigate = useNavigate();
     const [branch, setBranch] = useState(null);
     const [draft, setDraft] = useState({ persons: [], relationships: [] });
-    const [step, setStep] = useState('interview');
-    const [interviewState, setInterviewState] = useState(getInitialInterviewState({ persons: [] }));
-    const [selectedParent, setSelectedParent] = useState('__ROOT__');
-    const [selectedPreviewKey, setSelectedPreviewKey] = useState(null);
+    const [activeTab, setActiveTab] = useState('complete');
+    const [selectedKey, setSelectedKey] = useState(ROOT_KEY);
+    const [familyDrawerOpen, setFamilyDrawerOpen] = useState(false);
     const [newChildName, setNewChildName] = useState('');
-    const [newChildGender, setNewChildGender] = useState('');
-    const [newChildBirthDate, setNewChildBirthDate] = useState('');
-    const [editingKey, setEditingKey] = useState(null);
-    const [editingName, setEditingName] = useState('');
-    const [editingGender, setEditingGender] = useState('');
-    const [editingBirthDate, setEditingBirthDate] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [publishing, setPublishing] = useState(false);
@@ -242,11 +287,12 @@ const BranchPage = () => {
                 setLoading(true);
                 setError('');
                 const response = await loadCachedBranch(token);
+                const normalizedDraft = normalizeDraft(response.data.draft);
                 setBranch(response.data);
-                setDraft(response.data.draft);
-                draftRef.current = response.data.draft;
+                setDraft(normalizedDraft);
+                draftRef.current = normalizedDraft;
                 draftVersionRef.current = 0;
-                setInterviewState(getInitialInterviewState(response.data.draft));
+                setSelectedKey(ROOT_KEY);
                 setDirty(false);
                 setSaveState('idle');
                 setSaveErrorMessage('');
@@ -268,11 +314,8 @@ const BranchPage = () => {
         draftRef.current = draft;
     }, [draft]);
 
-    useEffect(() => {
-        setSelectedParent(interviewState.currentParentKey ?? '__ROOT__');
-    }, [interviewState.currentParentKey]);
-
     const isReadOnly = branch?.status === 'published' || branch?.status === 'locked';
+    const { personsByKey, childrenByParent, parentsByChild } = useMemo(() => buildDraftGraph(draft), [draft]);
     const previewGraph = useMemo(
         () => branch ? buildDraftFamilyTreePreview(branch.root_person, draft) : null,
         [branch, draft]
@@ -281,52 +324,45 @@ const BranchPage = () => {
         () => branch ? collectDraftValidationIssues(branch.root_person, draft) : [],
         [branch, draft]
     );
-    const publishIssues = useMemo(
-        () => branch ? collectDraftPublishIssues(draft) : [],
-        [branch, draft]
-    );
+    const publishIssues = useMemo(() => collectDraftPublishIssues(draft), [draft]);
     const validationWarnings = useMemo(
         () => branch ? collectDuplicateNameWarnings(branch.root_person, draft) : [],
         [branch, draft]
     );
-    const hasValidationIssues = validationIssues.length > 0;
-    const hasPublishIssues = publishIssues.length > 0;
-    const parentOptions = useMemo(
-        () => branch ? getParentOptions(branch.root_person, draft) : [],
+    const familyItems = useMemo(
+        () => branch ? getOrderedFamilyItems(branch.root_person, draft) : [],
         [branch, draft]
     );
-    const { personsByKey, childrenByParent, parentsByChild } = useMemo(
-        () => buildDraftGraph(draft),
-        [draft]
-    );
-
-    const currentParentName = selectedParent === '__ROOT__'
-        ? branch?.root_person?.name
-        : personsByKey[selectedParent]?.name;
-
-    const selectedPreviewPerson = selectedPreviewKey === null
-        ? branch?.root_person
-        : personsByKey[selectedPreviewKey];
-
-    const currentChildren = selectedParent === '__ROOT__'
+    const selectedPerson = selectedKey === ROOT_KEY ? branch?.root_person : personsByKey[selectedKey];
+    const selectedParents = branch && selectedKey !== ROOT_KEY
+        ? getParentsForPerson(branch.root_person, personsByKey, parentsByChild, selectedKey)
+        : [];
+    const selectedChildren = selectedKey === ROOT_KEY
         ? (childrenByParent.get(null) || []).map((childKey) => personsByKey[childKey]).filter(Boolean)
-        : (childrenByParent.get(selectedParent) || []).map((childKey) => personsByKey[childKey]).filter(Boolean);
+        : (childrenByParent.get(selectedKey) || []).map((childKey) => personsByKey[childKey]).filter(Boolean);
+    const selectedIssues = selectedKey !== ROOT_KEY && selectedPerson ? collectPersonPublishIssues(selectedPerson) : [];
+    const nextPendingItem = familyItems.find((item) => !item.isRoot && item.issues.length > 0);
+    const completeCount = draft.persons.filter((person) => collectPersonPublishIssues(person).length === 0).length;
+    const photoPendingCount = draft.persons.filter((person) => !person.photo_url && !person.photo_unavailable).length;
+    const hasValidationIssues = validationIssues.length > 0;
+    const hasPublishIssues = publishIssues.length > 0;
 
-    const updateDraft = (updater) => {
-        setDraft((currentDraft) => {
-            const nextDraft = typeof updater === 'function' ? updater(currentDraft) : updater;
-            draftRef.current = nextDraft;
-            draftVersionRef.current += 1;
-            return nextDraft;
-        });
-        setDirty(true);
-        setSaveState('pending');
-        setSaveErrorMessage('');
-        setPublishMessage('');
-        setError('');
+    const setDraftState = (nextDraft, markDirty = true) => {
+        const normalizedDraft = normalizeDraft(nextDraft);
+        setDraft(normalizedDraft);
+        draftRef.current = normalizedDraft;
+        draftVersionRef.current += 1;
+        if (markDirty) {
+            setDirty(true);
+            setSaveState('pending');
+            setSaveErrorMessage('');
+            setPublishMessage('');
+            setError('');
+        }
+        return normalizedDraft;
     };
 
-    const saveDraftToServer = useCallback(async () => {
+    const saveDraftPayload = useCallback(async (payload, { fromAutosave = false } = {}) => {
         if (!branch || branch.status !== 'draft' || publishing || savingVersionRef.current !== null) {
             return false;
         }
@@ -339,20 +375,18 @@ const BranchPage = () => {
         setError('');
 
         try {
-            const response = await saveBranchDraft(token, draftRef.current);
+            const response = await saveBranchDraft(token, payload);
+            const normalizedDraft = normalizeDraft(response.data.draft);
             const hasNewerChanges = draftVersionRef.current !== versionAtSaveStart;
-
             setBranch(response.data);
-            if (!hasNewerChanges) {
-                setDraft(response.data.draft);
-                draftRef.current = response.data.draft;
-                setInterviewState((currentState) => reconcileInterviewState(currentState, response.data.draft));
+            if (!hasNewerChanges || !fromAutosave) {
+                setDraft(normalizedDraft);
+                draftRef.current = normalizedDraft;
                 setDirty(false);
                 setSaveState('saved');
             } else {
                 setSaveState('pending');
             }
-
             setPublishMessage('');
             return true;
         } catch (requestError) {
@@ -373,6 +407,11 @@ const BranchPage = () => {
         }
     }, [branch, publishing, token]);
 
+    const saveDraftToServer = useCallback(
+        (options) => saveDraftPayload(draftRef.current, options),
+        [saveDraftPayload]
+    );
+
     useEffect(() => {
         if (
             !branch ||
@@ -387,7 +426,7 @@ const BranchPage = () => {
         }
 
         const timerId = window.setTimeout(() => {
-            void saveDraftToServer();
+            void saveDraftToServer({ fromAutosave: true });
         }, AUTOSAVE_DELAY_MS);
         autosaveTimerRef.current = timerId;
 
@@ -413,61 +452,51 @@ const BranchPage = () => {
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, [dirty, isReadOnly]);
 
-    const moveInterviewToNextParent = (fallbackParentKey = null) => {
-        setInterviewState((currentState) => {
-            const currentKey = currentState.currentParentKey;
-            const completedParentKeys = currentKey === null
-                ? currentState.completedParentKeys
-                : Array.from(new Set([...currentState.completedParentKeys, currentKey]));
-            const pendingParentKeys = currentState.pendingParentKeys.filter((key) => key !== currentKey);
-            const nextParentKey = pendingParentKeys[0] ?? fallbackParentKey ?? null;
+    const handleSelectPerson = (key, tab = 'complete') => {
+        setSelectedKey(key);
+        setFamilyDrawerOpen(false);
+        setActiveTab(tab);
+    };
 
-            return {
-                currentParentKey: nextParentKey,
-                pendingParentKeys,
-                completedParentKeys,
-            };
+    const handleUpdateSelectedPerson = (changes) => {
+        if (selectedKey === ROOT_KEY || isReadOnly) return;
+        setDraftState({
+            ...draftRef.current,
+            persons: draftRef.current.persons.map((person) => (
+                person.local_key === selectedKey ? { ...person, ...changes } : person
+            )),
         });
     };
 
-    const handleAddChild = () => {
+    const handleAddChild = async () => {
         const normalizedName = normalizeName(newChildName);
         if (!normalizedName) {
-            setError('Escribe un nombre válido antes de agregar un hijo.');
-            return;
-        }
-        if (!newChildGender) {
-            setError('Selecciona el género antes de agregar un hijo.');
-            return;
-        }
-        if (newChildBirthDate && isFutureIsoDate(newChildBirthDate)) {
-            setError('La fecha de nacimiento no puede estar en el futuro.');
+            setError('Escribe el nombre del hijo o hija antes de agregarlo.');
             return;
         }
 
-        const parentKey = selectedParent === '__ROOT__' ? null : selectedParent;
+        const parentKey = selectedKey === ROOT_KEY ? null : selectedKey;
         const newKey = createLocalKey();
-        updateDraft((currentDraft) => ({
+        const nextDraft = {
             persons: [
-                ...currentDraft.persons,
+                ...draftRef.current.persons,
                 {
                     local_key: newKey,
                     name: normalizedName,
-                    gender: newChildGender,
-                    birth_date: newChildBirthDate || null,
+                    gender: null,
+                    birth_date: null,
+                    photo_url: null,
+                    photo_unavailable: false,
                 },
             ],
-            relationships: [...currentDraft.relationships, { parent_key: parentKey, child_key: newKey }],
-        }));
-        setInterviewState((currentState) => ({
-            ...currentState,
-            pendingParentKeys: currentState.pendingParentKeys.includes(newKey)
-                ? currentState.pendingParentKeys
-                : [...currentState.pendingParentKeys, newKey],
-        }));
+            relationships: [...draftRef.current.relationships, { parent_key: parentKey, child_key: newKey }],
+        };
+
+        const normalizedDraft = setDraftState(nextDraft);
         setNewChildName('');
-        setNewChildGender('');
-        setNewChildBirthDate('');
+        setSelectedKey(newKey);
+        setActiveTab('complete');
+        await saveDraftPayload(normalizedDraft);
     };
 
     const handleSaveDraft = async () => {
@@ -480,16 +509,18 @@ const BranchPage = () => {
     };
 
     const updateDraftPhotoLocal = (localKey, photoUrl) => {
-        setDraft((currentDraft) => {
-            const nextDraft = {
-                ...currentDraft,
-                persons: currentDraft.persons.map((person) => (
-                    person.local_key === localKey ? { ...person, photo_url: photoUrl } : person
-                )),
-            };
-            draftRef.current = nextDraft;
-            return nextDraft;
-        });
+        setDraftState({
+            ...draftRef.current,
+            persons: draftRef.current.persons.map((person) => (
+                person.local_key === localKey
+                    ? { ...person, photo_url: photoUrl, photo_unavailable: photoUrl ? false : person.photo_unavailable }
+                    : person
+            )),
+        }, false);
+        if (photoUrl) {
+            setSaveState('saved');
+            setDirty(false);
+        }
     };
 
     const requestDraftPhotoUpload = async (localKey, payload) => {
@@ -502,6 +533,19 @@ const BranchPage = () => {
         return createBranchDraftPhotoUpload(token, localKey, payload);
     };
 
+    const handleRemovePhoto = async (localKey) => {
+        const response = await removeBranchDraftPhoto(token, localKey);
+        setDraftState({
+            ...draftRef.current,
+            persons: draftRef.current.persons.map((person) => (
+                person.local_key === localKey
+                    ? { ...person, photo_url: null, photo_unavailable: false }
+                    : person
+            )),
+        });
+        return response;
+    };
+
     const handlePublishBranch = async () => {
         try {
             setPublishing(true);
@@ -510,14 +554,14 @@ const BranchPage = () => {
             setSaveErrorMessage('');
 
             const response = await publishBranch(token);
+            const normalizedDraft = normalizeDraft(response.data.draft);
             setBranch(response.data);
-            setDraft(response.data.draft);
-            draftRef.current = response.data.draft;
+            setDraft(normalizedDraft);
+            draftRef.current = normalizedDraft;
             draftVersionRef.current = 0;
-            setInterviewState(getInitialInterviewState(response.data.draft));
             setDirty(false);
             setSaveState('idle');
-            setStep('preview');
+            setActiveTab('preview');
             setPublishMessage('Rama publicada correctamente.');
         } catch (requestError) {
             if (requestError?.response?.status === 409) {
@@ -530,124 +574,36 @@ const BranchPage = () => {
         }
     };
 
-    const handleInterviewParentChange = (value) => {
-        setSelectedParent(value);
-        setInterviewState((currentState) => ({
-            ...currentState,
-            currentParentKey: value === '__ROOT__' ? null : value,
-        }));
-    };
-
-    const handleMarkParentComplete = () => {
-        moveInterviewToNextParent();
-    };
-
-    const handleStartEditing = (node) => {
-        setEditingKey(node.local_key);
-        setEditingName(node.name);
-        setEditingGender(personsByKey[node.local_key]?.gender || '');
-        setEditingBirthDate(personsByKey[node.local_key]?.birth_date || '');
-    };
-
-    const handleSaveNodeName = (localKey) => {
-        const normalizedName = normalizeName(editingName);
-        if (!normalizedName) {
-            setError('El nombre no puede estar vacío.');
-            return;
-        }
-        if (!editingGender) {
-            setError('Selecciona el género antes de guardar.');
-            return;
-        }
-        if (editingBirthDate && isFutureIsoDate(editingBirthDate)) {
-            setError('La fecha de nacimiento no puede estar en el futuro.');
-            return;
-        }
-
-        const existingPerson = personsByKey[localKey];
-        const wouldBreakTwoProgenitorRule = draft.persons.some((person) => {
-            const parents = parentsByChild.get(person.local_key) || [];
-            if (!parents.includes(localKey) || parents.length !== 2) return false;
-            const genders = parents.map((parentKey) => {
-                if (parentKey === localKey) return editingGender;
-                if (parentKey === null) return branch.root_person.gender;
-                return personsByKey[parentKey]?.gender;
-            });
-            return genders[0] && genders[1] && genders[0] === genders[1];
-        });
-
-        if (wouldBreakTwoProgenitorRule) {
-            setError(`No se puede cambiar el género de ${existingPerson?.name || 'esta persona'} porque dejaría dos progenitores del mismo género.`);
-            return;
-        }
-
-        updateDraft((currentDraft) => ({
-            ...currentDraft,
-            persons: currentDraft.persons.map((person) => (
-                person.local_key === localKey
-                    ? {
-                        ...person,
-                        name: normalizedName,
-                        gender: editingGender,
-                        birth_date: editingBirthDate || null,
-                    }
-                    : person
-            )),
-        }));
-        setEditingKey(null);
-        setEditingName('');
-        setEditingGender('');
-        setEditingBirthDate('');
-    };
-
     const handleDeleteNode = (localKey) => {
+        if (!localKey || localKey === ROOT_KEY) return;
         const personName = personsByKey[localKey]?.name || 'esta persona';
         const shouldDelete = window.confirm(
-            `Se eliminará ${personName} y todo su subárbol. Esta acción afecta a todos sus descendientes del borrador.`
+            `Se eliminará ${personName} y todo su subárbol del borrador.`
         );
-        if (!shouldDelete) {
-            return;
-        }
+        if (!shouldDelete) return;
 
-        updateDraft((currentDraft) => removeDraftSubtree(currentDraft, localKey));
-        setSelectedPreviewKey(null);
-        setInterviewState((currentState) => ({
-            currentParentKey: currentState.currentParentKey === localKey ? null : currentState.currentParentKey,
-            pendingParentKeys: currentState.pendingParentKeys.filter((key) => key !== localKey),
-            completedParentKeys: currentState.completedParentKeys.filter((key) => key !== localKey),
-        }));
-    };
-
-    const handleAddChildFromPreview = (parentKey) => {
-        setStep('interview');
-        setInterviewState((currentState) => ({
-            ...currentState,
-            currentParentKey: parentKey,
-        }));
-        setSelectedParent(parentKey ?? '__ROOT__');
+        const nextDraft = removeDraftSubtree(draftRef.current, localKey);
+        setDraftState(nextDraft);
+        setSelectedKey(ROOT_KEY);
     };
 
     if (loading) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-stone-100">
-                <div className="text-center">
-                    <div className="text-5xl mb-4">🌿</div>
-                    <p className="text-lg text-stone-700">Cargando rama familiar...</p>
-                </div>
+            <div className="flex min-h-screen items-center justify-center bg-stone-100">
+                <p className="text-lg text-stone-700">Cargando rama familiar...</p>
             </div>
         );
     }
 
     if (error && !branch) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-stone-100 p-4">
-                <div className="max-w-md w-full rounded-2xl bg-white shadow-lg p-8 text-center">
-                    <div className="text-5xl mb-4">🔒</div>
-                    <h1 className="text-2xl font-bold text-stone-900 mb-2">Acceso no disponible</h1>
-                    <p className="text-stone-600 mb-6">{error}</p>
+            <div className="flex min-h-screen items-center justify-center bg-stone-100 p-4">
+                <div className="w-full max-w-md rounded-xl bg-white p-8 text-center shadow-lg">
+                    <h1 className="mb-2 text-2xl font-bold text-stone-900">Acceso no disponible</h1>
+                    <p className="mb-6 text-stone-600">{error}</p>
                     <button
                         onClick={() => navigate('/login')}
-                        className="px-5 py-2.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 transition"
+                        className="rounded-lg bg-stone-900 px-5 py-2.5 text-white transition hover:bg-stone-700"
                     >
                         Ir a inicio de sesión
                     </button>
@@ -656,370 +612,410 @@ const BranchPage = () => {
         );
     }
 
+    if (isReadOnly) {
+        return (
+            <div className="min-h-screen bg-stone-100 text-stone-900">
+                <main className="mx-auto flex min-h-screen max-w-6xl flex-col px-3 py-4 sm:px-6">
+                    <header className="mb-3 rounded-lg border border-stone-200 bg-white px-4 py-3 shadow-sm">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Rama publicada</p>
+                        <h1 className="text-lg font-semibold text-stone-950">{branch.root_person.name}</h1>
+                    </header>
+                    {previewGraph && (
+                        <FamilyTree
+                            persons={previewGraph.persons}
+                            founderIds={previewGraph.founderIds}
+                            readOnly
+                            showNodeActions={false}
+                            showControls
+                            showMiniMap={false}
+                            className="h-[calc(100vh-110px)] min-h-[520px] rounded-lg border border-stone-200 bg-white"
+                        />
+                    )}
+                    {publishMessage && <p className="mt-3 text-sm text-emerald-700">{publishMessage}</p>}
+                </main>
+            </div>
+        );
+    }
+
     return (
-        <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#fef3c7,_#fafaf9_55%)] text-stone-900">
-            <main className="max-w-6xl mx-auto px-3 py-6 sm:px-4 sm:py-10 lg:py-16">
-                <section className="rounded-2xl bg-white/90 backdrop-blur shadow-xl border border-amber-100 p-4 sm:p-6 md:p-8 lg:p-10">
-                    <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 text-amber-900 px-3 py-1 text-sm font-medium mb-5">
-                        Rama asignada
-                    </div>
-                    <h1 className="text-3xl md:text-4xl font-bold tracking-tight mb-3">
-                        Estamos completando la familia de {branch?.root_person?.name}
+        <div className="min-h-screen bg-stone-100 text-stone-900">
+            <main className="mx-auto max-w-6xl px-3 py-4 sm:px-6 lg:py-8">
+                <header className="mb-4 rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Rama familiar</p>
+                    <h1 className="mt-1 text-xl font-semibold text-stone-950 sm:text-2xl">
+                        Familia de {branch.root_person.name}
                     </h1>
-                    <p className="text-stone-600 text-lg mb-8">
-                        Árbol: {branch?.tree_name}
-                    </p>
+                    <p className="mt-1 text-sm text-stone-500">Árbol: {branch.tree_name}</p>
+                </header>
 
-                    <div className="grid gap-4 md:grid-cols-2 mb-8">
-                        <div className="rounded-2xl border border-stone-200 p-5 bg-stone-50">
-                            <p className="text-sm text-stone-500 mb-1">Persona raíz de esta rama</p>
-                            <p className="text-xl font-semibold">{branch?.root_person?.name}</p>
-                            {branch?.root_person?.birth_date && (
-                                <p className="mt-1 text-sm text-stone-500">
-                                    {formatLongBirthDate(branch.root_person.birth_date)}
-                                </p>
-                            )}
-                        </div>
-                        <div className="rounded-2xl border border-stone-200 p-5 bg-stone-50">
-                            <p className="text-sm text-stone-500 mb-1">Estado actual</p>
-                            <p className="text-xl font-semibold capitalize">{branch?.status}</p>
+                <div className="sticky top-0 z-30 -mx-3 border-y border-stone-200 bg-white/95 px-3 py-3 backdrop-blur sm:static sm:mx-0 sm:mb-4 sm:rounded-lg sm:border sm:px-4">
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setFamilyDrawerOpen(true)}
+                            className="rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium text-stone-700"
+                        >
+                            Elegir familiar
+                        </button>
+                        <div className="min-w-0 flex-1 rounded-lg bg-stone-100 px-3 py-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+                                Estás completando
+                            </p>
+                            <p className="truncate text-sm font-medium text-stone-900">
+                                {selectedPerson?.name || 'Selecciona una persona'}
+                            </p>
+                            <p className="text-xs text-stone-500">
+                                {selectedKey === ROOT_KEY ? 'Raíz de la rama' : selectedIssues.length === 0 ? 'Completa' : selectedIssues.join(' · ')}
+                            </p>
                         </div>
                     </div>
-
-                    <div className="mb-6 flex flex-wrap gap-3">
+                    {nextPendingItem && selectedKey !== nextPendingItem.key && (
                         <button
-                            onClick={() => setStep('interview')}
-                            disabled={isReadOnly}
-                            className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
-                                step === 'interview'
-                                    ? 'bg-stone-900 text-white'
-                                    : 'border border-stone-300 text-stone-700 hover:bg-stone-100'
-                            }`}
+                            type="button"
+                            onClick={() => handleSelectPerson(nextPendingItem.key)}
+                            className="mt-3 w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-sm text-amber-900"
                         >
-                            Formulario guiado
+                            <span className="font-medium">Siguiente pendiente: {nextPendingItem.name}</span>
+                            <span className="block text-xs">{nextPendingItem.issues.join(' · ')}</span>
                         </button>
-                        <button
-                            onClick={() => setStep('preview')}
-                            className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
-                                step === 'preview'
-                                    ? 'bg-stone-900 text-white'
-                                    : 'border border-stone-300 text-stone-700 hover:bg-stone-100'
-                            }`}
-                        >
-                            Vista previa editable
-                        </button>
+                    )}
+                    <div className="mt-3 grid grid-cols-3 rounded-lg bg-stone-100 p-1 text-sm font-medium">
+                        {[
+                            ['complete', 'Completar'],
+                            ['preview', 'Vista previa'],
+                            ['review', 'Revisar'],
+                        ].map(([key, label]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                onClick={() => setActiveTab(key)}
+                                className={`rounded-md px-2 py-2 transition ${
+                                    activeTab === key ? 'bg-white text-stone-950 shadow-sm' : 'text-stone-600'
+                                }`}
+                            >
+                                {label}
+                            </button>
+                        ))}
                     </div>
+                </div>
 
-                    {step === 'interview' && (
-                        <div className="rounded-2xl border border-stone-200 p-5 bg-stone-50 mb-6">
-                            <div className="flex flex-col gap-2 mb-5">
-                                <p className="font-medium text-stone-900">Formulario guiado</p>
-                                <p className="text-sm text-stone-600">
-                                    Agrega descendientes por persona y guarda el borrador cuando termines este paso.
-                                </p>
-                            </div>
-
-                            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-                                <div>
-                                    <label className="block text-sm text-stone-600 mb-2" htmlFor="branch-parent-selector">
-                                        Persona que estamos completando
-                                    </label>
-                                    <select
-                                        id="branch-parent-selector"
-                                        value={selectedParent}
-                                        onChange={(event) => handleInterviewParentChange(event.target.value)}
-                                        disabled={isReadOnly}
-                                        className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
-                                    >
-                                        {parentOptions.map((option) => (
-                                            <option key={option.value} value={option.value}>
-                                                {option.label}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
+                {familyDrawerOpen && (
+                    <div className="fixed inset-0 z-50 bg-stone-950/40" onClick={() => setFamilyDrawerOpen(false)}>
+                        <aside
+                            className="h-full w-[86vw] max-w-sm overflow-y-auto bg-white p-4 shadow-xl"
+                            onClick={(event) => event.stopPropagation()}
+                        >
+                            <div className="mb-4 flex items-center justify-between">
+                                <p className="font-semibold text-stone-950">Elegir familiar</p>
                                 <button
-                                    onClick={handleMarkParentComplete}
-                                    disabled={isReadOnly}
-                                    className="rounded-xl border border-stone-300 px-4 py-3 text-sm text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
+                                    type="button"
+                                    onClick={() => setFamilyDrawerOpen(false)}
+                                    className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm"
                                 >
-                                    No tiene más hijos
+                                    Cerrar
                                 </button>
                             </div>
+                            <div className="space-y-2">
+                                {familyItems.map((item) => (
+                                    <button
+                                        key={item.key}
+                                        type="button"
+                                        onClick={() => handleSelectPerson(item.key)}
+                                        className={`w-full rounded-lg border px-3 py-2 text-left transition ${
+                                            selectedKey === item.key
+                                                ? 'border-amber-300 bg-amber-50'
+                                                : 'border-stone-200 bg-white hover:bg-stone-50'
+                                        }`}
+                                        style={{ paddingLeft: `${12 + Math.min(item.depth, 4) * 14}px` }}
+                                    >
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-sm font-semibold text-blue-700">
+                                                {item.photo_url ? (
+                                                    <img src={item.photo_url} alt="" className="h-full w-full object-cover" />
+                                                ) : getInitials(item.name)}
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                                <p className="truncate text-sm font-medium text-stone-900">{item.name}</p>
+                                                <p className="truncate text-xs text-stone-500">
+                                                    {item.isRoot ? 'Raíz' : item.issues.length === 0 ? 'Completa' : item.issues.join(' · ')}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        </aside>
+                    </div>
+                )}
 
-                            <div className="mt-5 rounded-2xl border border-amber-100 bg-white px-4 py-4">
-                                <p className="text-sm text-stone-500 mb-1">Persona actual</p>
-                                <p className="text-xl font-semibold">{currentParentName}</p>
+                {activeTab === 'complete' && selectedPerson && (
+                    <section className="space-y-4">
+                        <div className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
+                            <div className="mb-4 flex items-center gap-3">
+                                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 font-semibold text-blue-700">
+                                    {selectedPerson.photo_url ? (
+                                        <img src={selectedPerson.photo_url} alt="" className="h-full w-full object-cover" />
+                                    ) : getInitials(selectedPerson.name)}
+                                </div>
+                                <div className="min-w-0">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                                        {selectedKey === ROOT_KEY ? 'Persona raíz' : 'Completa sus datos'}
+                                    </p>
+                                    <h2 className="truncate text-xl font-semibold text-stone-950">{selectedPerson.name}</h2>
+                                </div>
                             </div>
 
-                            <div className="mt-5 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
+                            {selectedKey === ROOT_KEY ? (
+                                <div className="space-y-2 text-sm text-stone-600">
+                                    <p>Esta persona ya existe en el árbol. Puedes agregar sus hijos para completar la rama.</p>
+                                    {selectedPerson.birth_date && <p>{formatLongBirthDate(selectedPerson.birth_date)}</p>}
+                                    <p>{getGenderLabel(selectedPerson.gender)}</p>
+                                </div>
+                            ) : (
+                                <div className="space-y-3">
+                                    <label className="block text-sm font-medium text-stone-700" htmlFor="branch-person-name">
+                                        Nombre
+                                    </label>
+                                    <input
+                                        id="branch-person-name"
+                                        value={selectedPerson.name}
+                                        onChange={(event) => handleUpdateSelectedPerson({ name: event.target.value })}
+                                        className="w-full rounded-lg border border-stone-300 bg-white px-3 py-3 text-stone-900"
+                                    />
+                                    <label className="block text-sm font-medium text-stone-700" htmlFor="branch-person-gender">
+                                        Género
+                                    </label>
+                                    <select
+                                        id="branch-person-gender"
+                                        value={selectedPerson.gender || ''}
+                                        onChange={(event) => handleUpdateSelectedPerson({ gender: event.target.value || null })}
+                                        className="w-full rounded-lg border border-stone-300 bg-white px-3 py-3 text-stone-900"
+                                    >
+                                        <option value="">Seleccionar</option>
+                                        <option value="male">Masculino</option>
+                                        <option value="female">Femenino</option>
+                                    </select>
+                                    <label className="block text-sm font-medium text-stone-700" htmlFor="branch-person-birth-date">
+                                        Fecha de nacimiento
+                                    </label>
+                                    <input
+                                        id="branch-person-birth-date"
+                                        type="date"
+                                        value={selectedPerson.birth_date || ''}
+                                        max={getTodayIsoDate()}
+                                        onChange={(event) => handleUpdateSelectedPerson({ birth_date: event.target.value || null })}
+                                        className="w-full rounded-lg border border-stone-300 bg-white px-3 py-3 text-stone-900"
+                                    />
+                                    {selectedPerson.birth_date && (
+                                        <p className="text-sm text-stone-500">{formatLongBirthDate(selectedPerson.birth_date)}</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        {selectedKey !== ROOT_KEY && (
+                            <div className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
+                                <h3 className="text-base font-semibold text-stone-950">Foto</h3>
+                                <p className="mb-3 text-sm text-stone-500">Agrega una foto o marca que no tienes una.</p>
+                                <PhotoUploader
+                                    name={selectedPerson.name}
+                                    photoUrl={selectedPerson.photo_url}
+                                    requestUpload={(payload) => requestDraftPhotoUpload(selectedKey, payload)}
+                                    commitPhoto={(photoUrl) => commitBranchDraftPhoto(token, selectedKey, photoUrl)}
+                                    removePhoto={() => handleRemovePhoto(selectedKey)}
+                                    onPhotoChange={(photoUrl) => updateDraftPhotoLocal(selectedKey, photoUrl)}
+                                    disabled={saving || publishing}
+                                    helperText="Necesaria para publicar, salvo que marques que no tienes foto."
+                                />
+                                <label className="mt-3 flex items-start gap-3 rounded-lg border border-stone-200 bg-stone-50 p-3 text-sm text-stone-700">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(selectedPerson.photo_unavailable)}
+                                        disabled={Boolean(selectedPerson.photo_url)}
+                                        onChange={(event) => handleUpdateSelectedPerson({ photo_unavailable: event.target.checked })}
+                                        className="mt-1"
+                                    />
+                                    <span>No tengo foto de esta persona</span>
+                                </label>
+                            </div>
+                        )}
+
+                        <div className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
+                            <h3 className="text-base font-semibold text-stone-950">Padres</h3>
+                            {selectedKey === ROOT_KEY ? (
+                                <p className="mt-2 text-sm text-stone-500">Es la raíz de esta rama.</p>
+                            ) : selectedParents.length > 0 ? (
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                    {selectedParents.map((parent) => (
+                                        <span key={parent.id || parent.local_key || parent.name} className="rounded-full bg-stone-100 px-3 py-1 text-sm text-stone-700">
+                                            {parent.name}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="mt-2 text-sm text-amber-700">Hay una relación familiar incompleta.</p>
+                            )}
+                        </div>
+
+                        <div className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
+                            <h3 className="text-base font-semibold text-stone-950">Hijos</h3>
+                            <p className="mt-1 text-sm text-stone-500">Primero completa esta persona; luego agrega sus hijos si los tiene.</p>
+                            <div className="mt-3 space-y-2">
+                                {selectedChildren.length === 0 ? (
+                                    <p className="text-sm text-stone-500">Todavía no hay hijos agregados para esta persona.</p>
+                                ) : selectedChildren.map((child) => (
+                                    <button
+                                        key={child.local_key}
+                                        type="button"
+                                        onClick={() => handleSelectPerson(child.local_key)}
+                                        className="flex w-full items-center justify-between rounded-lg border border-stone-200 px-3 py-2 text-left text-sm"
+                                    >
+                                        <span>{child.name}</span>
+                                        <span className="text-stone-400">Editar</span>
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                                 <input
                                     value={newChildName}
                                     onChange={(event) => setNewChildName(event.target.value)}
-                                    placeholder={`Nombre de hijo/a de ${currentParentName || 'esta persona'}`}
-                                    disabled={isReadOnly}
-                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
-                                />
-                                <select
-                                    value={newChildGender}
-                                    onChange={(event) => setNewChildGender(event.target.value)}
-                                    disabled={isReadOnly}
-                                    aria-label="Género del hijo"
-                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
-                                >
-                                    <option value="">Género</option>
-                                    <option value="male">Masculino</option>
-                                    <option value="female">Femenino</option>
-                                </select>
-                                <input
-                                    type="date"
-                                    value={newChildBirthDate}
-                                    max={getTodayIsoDate()}
-                                    onChange={(event) => setNewChildBirthDate(event.target.value)}
-                                    disabled={isReadOnly}
-                                    aria-label="Fecha de nacimiento del hijo"
-                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800"
+                                    placeholder={`Nombre de hijo/a de ${selectedPerson.name}`}
+                                    className="min-h-[44px] flex-1 rounded-lg border border-stone-300 px-3 py-2"
                                 />
                                 <button
+                                    type="button"
                                     onClick={handleAddChild}
-                                    disabled={isReadOnly}
-                                    className="rounded-xl bg-stone-900 px-5 py-3 text-white transition hover:bg-stone-700 disabled:opacity-50"
+                                    disabled={saving}
+                                    className="min-h-[44px] rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 disabled:opacity-50"
                                 >
                                     Agregar hijo
                                 </button>
                             </div>
+                        </div>
 
-                            <div className="mt-5">
-                                <p className="text-sm font-medium text-stone-700 mb-3">Hijos registrados aquí</p>
-                                {currentChildren.length === 0 ? (
-                                    <p className="text-sm text-stone-500">Todavía no hay hijos agregados para esta persona.</p>
-                                ) : (
-                                    <div className="flex flex-wrap gap-2">
-                                        {currentChildren.map((child) => (
-                                            <span
-                                                key={child.local_key}
-                                                className="rounded-full border border-stone-200 bg-white px-3 py-1 text-sm text-stone-700"
-                                            >
-                                                {child.name}
-                                            </span>
-                                        ))}
-                                    </div>
-                                )}
+                        {selectedKey !== ROOT_KEY && (
+                            <div className="rounded-lg border border-red-100 bg-white p-4 shadow-sm">
+                                <button
+                                    type="button"
+                                    onClick={() => handleDeleteNode(selectedKey)}
+                                    className="w-full rounded-lg border border-red-200 px-4 py-3 text-sm font-medium text-red-700"
+                                >
+                                    Eliminar esta persona
+                                </button>
+                            </div>
+                        )}
+                    </section>
+                )}
+
+                {activeTab === 'preview' && previewGraph && (
+                    <section className="rounded-lg border border-stone-200 bg-white p-3 shadow-sm">
+                        <div className="mb-3">
+                            <h2 className="text-lg font-semibold text-stone-950">Vista previa</h2>
+                            <p className="text-sm text-stone-500">Toca una persona para editarla.</p>
+                        </div>
+                        <FamilyTree
+                            persons={previewGraph.persons}
+                            founderIds={previewGraph.founderIds}
+                            readOnly
+                            showNodeActions={false}
+                            showControls
+                            showMiniMap={false}
+                            className="h-[calc(100vh-210px)] min-h-[460px] rounded-lg border border-stone-200"
+                            onPersonClick={(person) => handleSelectPerson(person.local_key ?? ROOT_KEY)}
+                        />
+                    </section>
+                )}
+
+                {activeTab === 'review' && (
+                    <section className="space-y-4">
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <div className="rounded-lg border border-stone-200 bg-white p-4">
+                                <p className="text-sm text-stone-500">Familiares nuevos</p>
+                                <p className="text-2xl font-semibold">{draft.persons.length}</p>
+                            </div>
+                            <div className="rounded-lg border border-stone-200 bg-white p-4">
+                                <p className="text-sm text-stone-500">Completos</p>
+                                <p className="text-2xl font-semibold">{completeCount}</p>
+                            </div>
+                            <div className="rounded-lg border border-stone-200 bg-white p-4">
+                                <p className="text-sm text-stone-500">Fotos pendientes</p>
+                                <p className="text-2xl font-semibold">{photoPendingCount}</p>
                             </div>
                         </div>
-                    )}
 
-                    {step === 'preview' && previewGraph && (
-                        <div className="rounded-2xl border border-stone-200 p-4 sm:p-5 bg-white mb-6">
-                            <div className="flex flex-col gap-2 mb-5">
-                                <p className="font-medium text-stone-900">Vista previa editable</p>
-                                <p className="text-sm text-stone-600">
-                                    Revisa el árbol visual, selecciona una persona y corrige la información desde el panel.
-                                </p>
+                        {validationIssues.length > 0 && (
+                            <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                                <p className="font-medium text-red-900">Errores familiares</p>
+                                <ul className="mt-2 space-y-1 text-sm text-red-800">
+                                    {validationIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                                </ul>
                             </div>
-                            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px]">
-                                <FamilyTree
-                                    persons={previewGraph.persons}
-                                    founderIds={previewGraph.founderIds}
-                                    readOnly={isReadOnly}
-                                    showNodeActions={false}
-                                    showControls={false}
-                                    showMiniMap={false}
-                                    className="h-[300px] sm:h-[360px] md:h-[430px] lg:h-[560px]"
-                                    onPersonClick={(person) => setSelectedPreviewKey(person.local_key ?? null)}
-                                    onAddChildClick={(person) => handleAddChildFromPreview(person.local_key ?? null)}
-                                />
-                                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                                    <p className="text-sm text-stone-500 mb-1">Persona seleccionada</p>
-                                    <p className="text-lg font-semibold text-stone-900">
-                                        {selectedPreviewPerson?.name || 'Selecciona una persona'}
-                                    </p>
-                                    {selectedPreviewPerson && (
-                                        <div className="mt-1 space-y-1 text-sm text-stone-500">
-                                            <p>
-                                                {selectedPreviewKey === null
-                                                    ? 'Raíz de la rama'
-                                                    : selectedPreviewPerson.gender === 'male' ? 'Masculino' : 'Femenino'}
-                                            </p>
-                                            {selectedPreviewPerson.birth_date ? (
-                                                <p>{formatLongBirthDate(selectedPreviewPerson.birth_date)}</p>
-                                            ) : selectedPreviewKey !== null ? (
-                                                <p className="text-amber-700">Fecha pendiente para publicar</p>
-                                            ) : null}
-                                        </div>
-                                    )}
+                        )}
 
-                                    {selectedPreviewPerson && selectedPreviewKey !== null && (
-                                        <div className="mt-4">
-                                            <PhotoUploader
-                                                name={selectedPreviewPerson.name}
-                                                photoUrl={selectedPreviewPerson.photo_url}
-                                                requestUpload={(payload) => requestDraftPhotoUpload(selectedPreviewKey, payload)}
-                                                commitPhoto={(photoUrl) => commitBranchDraftPhoto(token, selectedPreviewKey, photoUrl)}
-                                                removePhoto={() => removeBranchDraftPhoto(token, selectedPreviewKey)}
-                                                onPhotoChange={(photoUrl) => updateDraftPhotoLocal(selectedPreviewKey, photoUrl)}
-                                                disabled={isReadOnly || saving || publishing}
-                                            />
-                                        </div>
-                                    )}
-
-                                    {selectedPreviewPerson && editingKey === selectedPreviewKey && selectedPreviewKey !== null ? (
-                                        <div className="mt-4 space-y-3">
-                                            <input
-                                                value={editingName}
-                                                onChange={(event) => setEditingName(event.target.value)}
-                                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
-                                                aria-label={`Editar nombre de ${selectedPreviewPerson.name}`}
-                                            />
-                                            <select
-                                                value={editingGender}
-                                                onChange={(event) => setEditingGender(event.target.value)}
-                                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
-                                                aria-label={`Editar género de ${selectedPreviewPerson.name}`}
-                                            >
-                                                <option value="">Género</option>
-                                                <option value="male">Masculino</option>
-                                                <option value="female">Femenino</option>
-                                            </select>
-                                            <input
-                                                type="date"
-                                                value={editingBirthDate}
-                                                max={getTodayIsoDate()}
-                                                onChange={(event) => setEditingBirthDate(event.target.value)}
-                                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800"
-                                                aria-label={`Editar fecha de nacimiento de ${selectedPreviewPerson.name}`}
-                                            />
-                                            {editingBirthDate && (
-                                                <p className="text-sm text-stone-500">{formatLongBirthDate(editingBirthDate)}</p>
-                                            )}
-                                            <div className="flex flex-wrap gap-2">
-                                                <button
-                                                    onClick={() => handleSaveNodeName(selectedPreviewKey)}
-                                                    className="rounded-xl bg-stone-900 px-4 py-2 text-sm text-white transition hover:bg-stone-700"
-                                                >
-                                                    Guardar
-                                                </button>
-                                                <button
-                                                    onClick={() => {
-                                                        setEditingKey(null);
-                                                        setEditingName('');
-                                                        setEditingGender('');
-                                                        setEditingBirthDate('');
-                                                    }}
-                                                    className="rounded-xl border border-stone-300 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-100"
-                                                >
-                                                    Cancelar
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <div className="mt-4 flex flex-col gap-2">
-                                            <button
-                                                onClick={() => handleAddChildFromPreview(selectedPreviewKey)}
-                                                disabled={isReadOnly || !selectedPreviewPerson}
-                                                className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
-                                            >
-                                                Agregar hijo
-                                            </button>
-                                            <button
-                                                onClick={() => handleStartEditing(selectedPreviewPerson)}
-                                                disabled={isReadOnly || selectedPreviewKey === null || !selectedPreviewPerson}
-                                                className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
-                                            >
-                                                Editar información
-                                            </button>
-                                            <button
-                                                onClick={() => handleDeleteNode(selectedPreviewKey)}
-                                                disabled={isReadOnly || selectedPreviewKey === null || !selectedPreviewPerson}
-                                                className="rounded-xl border border-red-200 bg-white px-3 py-2 text-sm text-red-700 transition hover:bg-red-50 disabled:opacity-50"
-                                            >
-                                                Eliminar
-                                            </button>
-                                        </div>
-                                    )}
+                        {publishIssues.length > 0 && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                                <p className="font-medium text-amber-900">Pendientes antes de publicar</p>
+                                <div className="mt-3 space-y-2">
+                                    {draft.persons.filter((person) => collectPersonPublishIssues(person).length > 0).map((person) => (
+                                        <button
+                                            key={person.local_key}
+                                            type="button"
+                                            onClick={() => handleSelectPerson(person.local_key)}
+                                            className="w-full rounded-lg bg-white px-3 py-2 text-left text-sm text-amber-900"
+                                        >
+                                            <span className="font-medium">{person.name || 'Persona sin nombre'}</span>
+                                            <span className="block text-xs">{collectPersonPublishIssues(person).join(' · ')}</span>
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
-                        </div>
-                    )}
-
-                    {hasValidationIssues && (
-                        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4">
-                            <p className="font-medium text-red-900 mb-2">Errores que debes corregir</p>
-                            <ul className="list-disc ml-5 text-sm text-red-800">
-                                {validationIssues.map((issue) => (
-                                    <li key={issue}>{issue}</li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
-
-                    {hasPublishIssues && (
-                        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                            <p className="font-medium text-amber-900 mb-2">Pendientes antes de publicar</p>
-                            <ul className="list-disc ml-5 text-sm text-amber-800">
-                                {publishIssues.map((issue) => (
-                                    <li key={issue}>{issue}</li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
-
-                    {validationWarnings.length > 0 && (
-                        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                            <p className="font-medium text-amber-900 mb-2">Advertencias</p>
-                            <ul className="list-disc ml-5 text-sm text-amber-800">
-                                {validationWarnings.map((warning) => (
-                                    <li key={warning}>{warning}</li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
-
-                    {error && branch && (
-                        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                            {error}
-                        </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-3">
-                        <button
-                            onClick={handleSaveDraft}
-                            disabled={saving || isReadOnly || hasValidationIssues}
-                            className="px-5 py-2.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 transition disabled:opacity-50"
-                        >
-                            {saving ? 'Guardando...' : 'Guardar borrador'}
-                        </button>
-                        <button
-                            onClick={handlePublishBranch}
-                            disabled={publishing || saving || isReadOnly || hasValidationIssues || hasPublishIssues || dirty || draft.persons.length === 0}
-                            className="px-5 py-2.5 rounded-lg bg-emerald-700 text-white hover:bg-emerald-600 transition disabled:opacity-50"
-                        >
-                            {publishing ? 'Publicando...' : 'Publicar rama'}
-                        </button>
-                        <button
-                            onClick={() => setStep(step === 'interview' ? 'preview' : 'interview')}
-                            className="px-5 py-2.5 rounded-lg border border-stone-300 text-stone-800 hover:bg-stone-100 transition"
-                        >
-                            {step === 'interview' ? 'Ver vista previa' : 'Volver al formulario'}
-                        </button>
-                        {isReadOnly && (
-                            <p className="text-sm text-amber-800">
-                                Esta rama está en solo lectura.
-                            </p>
                         )}
-                        {!isReadOnly && saveState === 'pending' && (
-                            <p className="text-sm text-stone-500">Tienes cambios sin guardar.</p>
+
+                        {validationWarnings.length > 0 && (
+                            <div className="rounded-lg border border-amber-200 bg-white p-4">
+                                <p className="font-medium text-amber-900">Advertencias</p>
+                                <ul className="mt-2 space-y-1 text-sm text-amber-800">
+                                    {validationWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                                </ul>
+                            </div>
                         )}
-                        {!isReadOnly && saveState === 'saving' && (
-                            <p className="text-sm text-stone-500">Guardando...</p>
+
+                        {error && (
+                            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                                {error}
+                            </div>
                         )}
-                        {saveState === 'saved' && <p className="text-sm text-emerald-700">Borrador guardado.</p>}
-                        {saveState === 'error' && saveErrorMessage && (
-                            <p className="text-sm text-red-700">{saveErrorMessage}</p>
-                        )}
-                        {publishMessage && <p className="text-sm text-emerald-700">{publishMessage}</p>}
-                    </div>
-                </section>
+
+                        <div className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
+                            <button
+                                type="button"
+                                onClick={handlePublishBranch}
+                                disabled={publishing || saving || hasValidationIssues || hasPublishIssues || dirty || draft.persons.length === 0}
+                                className="w-full rounded-lg bg-emerald-700 px-5 py-3 font-medium text-white transition hover:bg-emerald-600 disabled:opacity-50"
+                            >
+                                {publishing ? 'Publicando...' : 'Publicar rama'}
+                            </button>
+                            {dirty && <p className="mt-2 text-center text-sm text-stone-500">Guarda los cambios antes de publicar.</p>}
+                            {publishMessage && <p className="mt-2 text-center text-sm text-emerald-700">{publishMessage}</p>}
+                        </div>
+                    </section>
+                )}
+
+                <footer className="mt-4 flex flex-col gap-2 rounded-lg border border-stone-200 bg-white p-4 text-sm shadow-sm sm:flex-row sm:items-center">
+                    <button
+                        type="button"
+                        onClick={handleSaveDraft}
+                        disabled={saving || hasValidationIssues}
+                        className="min-h-[44px] rounded-lg bg-stone-900 px-5 py-2.5 font-medium text-white transition hover:bg-stone-700 disabled:opacity-50"
+                    >
+                        {saving ? 'Guardando...' : 'Guardar borrador'}
+                    </button>
+                    {saveState === 'pending' && <p className="text-stone-500">Tienes cambios sin guardar.</p>}
+                    {saveState === 'saving' && <p className="text-stone-500">Guardando...</p>}
+                    {saveState === 'saved' && <p className="text-emerald-700">Borrador guardado.</p>}
+                    {saveState === 'error' && saveErrorMessage && <p className="text-red-700">{saveErrorMessage}</p>}
+                    {error && activeTab !== 'review' && <p className="text-red-700">{error}</p>}
+                </footer>
             </main>
         </div>
     );

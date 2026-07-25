@@ -123,6 +123,7 @@ def _serialize_branch_draft(branch_link: BranchLink) -> BranchDraftPayload:
                 gender=person.gender,
                 birth_date=person.birth_date,
                 photo_url=person.photo_url,
+                photo_unavailable=person.photo_unavailable,
             )
             for person in persons
         ],
@@ -292,7 +293,7 @@ def _validate_branch_draft_payload(
                 for parent_ref in parent_refs
                 if parent_ref is None or parent_ref in person_by_key
             ]
-            if len(parent_genders) == 2 and parent_genders[0] == parent_genders[1]:
+            if len(parent_genders) == 2 and parent_genders[0] and parent_genders[1] and parent_genders[0] == parent_genders[1]:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Dos progenitores del borrador deben tener géneros distintos",
@@ -350,7 +351,17 @@ def _validate_branch_publishable(branch_link: BranchLink, payload: BranchDraftPa
         )
     _validate_branch_draft_payload(payload, root_person, validate_photo_urls=False)
     for person in payload.persons:
+        if person.gender is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{person.name} debe tener género antes de publicar",
+            )
         _validate_required_birth_date(person.birth_date)
+        if person.photo_url is None and not person.photo_unavailable:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{person.name} debe tener foto o marcar que no tiene foto antes de publicar",
+            )
 
     existing_children = (
         db.query(Relationship)
@@ -567,6 +578,7 @@ def save_branch_draft(
             gender=person.gender,
             birth_date=person.birth_date,
             photo_url=person.photo_url,
+            photo_unavailable=person.photo_unavailable,
         )
         db.add(draft_person)
         db.flush()
@@ -633,6 +645,7 @@ def commit_branch_draft_photo(
     validate_committed_photo_url(photo_data.photo_url)
     previous_photo_url = draft_person.photo_url
     draft_person.photo_url = photo_data.photo_url
+    draft_person.photo_unavailable = False
     db.commit()
     delete_photo_by_url(previous_photo_url)
     return PhotoResponse(photo_url=draft_person.photo_url)
