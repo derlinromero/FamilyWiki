@@ -114,11 +114,6 @@ const PersonNode = ({ data }) => {
             </div>
 
             <div className="px-3 py-2 space-y-1 text-center">
-                {data.isFounder && (
-                    <span className="inline-flex bg-amber-400 text-amber-950 text-xs px-2 py-0.5 rounded-full font-semibold">
-                        FUNDADOR
-                    </span>
-                )}
                 {data.birth_date && (
                     <div className="text-xs text-gray-600">{formatCompactBirthDate(data.birth_date)}</div>
                 )}

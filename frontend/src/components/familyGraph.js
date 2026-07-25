@@ -6,7 +6,6 @@ const FAMILY_GAP = 96;
 const COUPLE_GAP = 80;
 const MIN_GENERATION_GAP = 76;
 const BASE_CARD_HEIGHT = 114;
-const FOUNDER_BADGE_HEIGHT = 18;
 const METADATA_LINE_HEIGHT = 16;
 const ACTION_HEIGHT = 34;
 
@@ -23,7 +22,6 @@ const estimatePersonNodeHeight = ({
     isDisconnected,
 }) => (
     BASE_CARD_HEIGHT
-    + (isFounder ? FOUNDER_BADGE_HEIGHT : 0)
     + (person.birth_date ? METADATA_LINE_HEIGHT : 0)
     + (visibleChildrenCount > 0 ? METADATA_LINE_HEIGHT : 0)
     + (visibleProgenitorCount === 2 ? METADATA_LINE_HEIGHT : 0)
