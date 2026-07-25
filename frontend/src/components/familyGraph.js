@@ -41,6 +41,24 @@ const comparePeople = (peopleById) => (firstId, secondId) => {
     return nameComparison || firstId - secondId;
 };
 
+const compareSiblings = (peopleById) => {
+    const compareByName = comparePeople(peopleById);
+
+    return (firstId, secondId) => {
+        const firstBirthDate = peopleById[firstId]?.birth_date || '';
+        const secondBirthDate = peopleById[secondId]?.birth_date || '';
+
+        if (firstBirthDate && secondBirthDate && firstBirthDate !== secondBirthDate) {
+            return firstBirthDate.localeCompare(secondBirthDate);
+        }
+
+        if (firstBirthDate && !secondBirthDate) return -1;
+        if (!firstBirthDate && secondBirthDate) return 1;
+
+        return compareByName(firstId, secondId);
+    };
+};
+
 export const buildFamilyGraph = ({
     persons,
     founderIds = [],
@@ -50,6 +68,7 @@ export const buildFamilyGraph = ({
     const peopleById = Object.fromEntries(persons.map((person) => [person.id, person]));
     const founderIdSet = new Set(founderIds);
     const sortPersonIds = comparePeople(peopleById);
+    const sortSiblingIds = compareSiblings(peopleById);
     const childrenByParent = Object.fromEntries(persons.map((person) => [person.id, []]));
 
     persons.forEach((person) => {
@@ -59,7 +78,7 @@ export const buildFamilyGraph = ({
                 childrenByParent[parentId].push(person.id);
             });
     });
-    Object.values(childrenByParent).forEach((childIds) => childIds.sort(sortPersonIds));
+    Object.values(childrenByParent).forEach((childIds) => childIds.sort(sortSiblingIds));
 
     const descendantIds = new Set();
     const reachableQueue = founderIds.filter((founderId) => peopleById[founderId]);
@@ -121,9 +140,9 @@ export const buildFamilyGraph = ({
     });
 
     Object.values(familyGroups).forEach((familyGroup) => {
-        familyGroup.childIds.sort(sortPersonIds);
+        familyGroup.childIds.sort(sortSiblingIds);
     });
-    Object.values(visibleChildrenByParent).forEach((childIds) => childIds.sort(sortPersonIds));
+    Object.values(visibleChildrenByParent).forEach((childIds) => childIds.sort(sortSiblingIds));
 
     const declaredFounderIds = founderIds.filter((founderId) => visiblePeopleById[founderId]);
     const hasFounderPair = declaredFounderIds.length === 2;

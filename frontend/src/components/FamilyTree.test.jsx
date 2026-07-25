@@ -91,6 +91,29 @@ describe('buildFamilyGraph', () => {
         expect(victoriaNode.position.x).toBe(mariaNode.position.x);
     });
 
+    it('orders siblings from oldest to youngest and then by name', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'Zoe', gender: 'female', birth_date: '1980-01-01', progenitor_ids: [1, 2] },
+            { id: 4, name: 'Carlos', gender: 'male', birth_date: '1975-01-01', progenitor_ids: [1, 2] },
+            { id: 5, name: 'Bea', gender: 'female', birth_date: '1980-01-01', progenitor_ids: [1, 2] },
+            { id: 6, name: 'Mateo', gender: 'male', progenitor_ids: [1, 2] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+        const childNodes = ['3', '4', '5', '6']
+            .map((id) => graph.nodes.find((node) => node.id === id))
+            .sort((first, second) => first.position.x - second.position.x);
+
+        expect(childNodes.map((node) => node.data.label)).toEqual([
+            'Carlos',
+            'Bea',
+            'Zoe',
+            'Mateo',
+        ]);
+    });
+
     it('spaces mixed founder-pair and single-founder child groups without overlap', () => {
         const persons = [
             { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },

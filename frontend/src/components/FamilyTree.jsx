@@ -190,7 +190,11 @@ const GenealogyEdge = ({ id, sourceX, sourceY, targetX, targetY, data = {}, styl
         ].join(' ');
     } else {
         const verticalGap = Math.max(targetY - sourceY, 0);
-        const midY = sourceY + Math.max(44, Math.min(verticalGap / 2, 96));
+        const preferredMidY = sourceY + Math.max(44, Math.min(verticalGap / 2, 96));
+        const targetClearance = 18;
+        const midY = verticalGap > targetClearance
+            ? Math.min(preferredMidY, targetY - targetClearance)
+            : sourceY + verticalGap / 2;
         edgePath = [
             `M ${sourceX} ${sourceY}`,
             `V ${midY}`,
