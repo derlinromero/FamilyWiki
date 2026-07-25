@@ -26,13 +26,12 @@ export const formatGenerationCount = ({ generation, count }) => (
         : `${getGenerationLabel(generation, count)}: ${count}`
 );
 
-export const formatCompactGenerationSummary = (statsSource, maxItems = 3) => {
+export const formatCompactGenerationSummary = (statsSource) => {
     const items = getDescendantGenerationItems(statsSource);
-    const visibleItems = items.slice(0, maxItems).map(formatGenerationCount);
-    const hiddenCount = Math.max(0, items.length - visibleItems.length);
+    const visibleItems = items.map(formatGenerationCount);
 
     return {
         visibleText: visibleItems.join(' · '),
-        hiddenText: hiddenCount > 0 ? `+${hiddenCount} generaciones más` : '',
+        hiddenText: '',
     };
 };

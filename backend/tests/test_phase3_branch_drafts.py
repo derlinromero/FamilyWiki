@@ -137,7 +137,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
             first_response.json()["draft"],
             {
                 "persons": [
-                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None},
+                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None, "photo_unavailable": False},
                 ],
                 "relationships": first_payload["relationships"],
             },
@@ -149,7 +149,7 @@ class Phase3BranchDraftsTests(unittest.TestCase):
             second_response.json()["draft"],
             {
                 "persons": [
-                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": None, "photo_url": None},
+                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": None, "photo_url": None, "photo_unavailable": False},
                 ],
                 "relationships": second_payload["relationships"],
             },
@@ -189,8 +189,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         expected_payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None},
-                {"local_key": "b", "name": "ana", "gender": "female", "birth_date": None, "photo_url": None},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None, "photo_unavailable": False},
+                {"local_key": "b", "name": "ana", "gender": "female", "birth_date": None, "photo_url": None, "photo_unavailable": False},
             ],
             "relationships": payload["relationships"],
         }
@@ -202,6 +202,25 @@ class Phase3BranchDraftsTests(unittest.TestCase):
             preview_response.json()["warnings"],
             ["Nombre duplicado bajo el mismo padre: ana"],
         )
+
+    def test_save_branch_draft_allows_pending_gender_but_publish_rejects_it(self):
+        _, _, _, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {"local_key": "a", "name": "Ana"},
+            ],
+            "relationships": [
+                {"parent_key": None, "child_key": "a"},
+            ],
+        }
+
+        save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+        self.assertEqual(save_response.json()["draft"]["persons"][0]["gender"], None)
+
+        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        self.assertEqual(publish_response.status_code, 422, publish_response.text)
+        self.assertIn("género", publish_response.json()["detail"])
 
     def test_reject_two_progenitors_with_same_gender_when_one_is_branch_root(self):
         _, _, _, branch = self.create_branch_link()
@@ -303,8 +322,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         tree, _, child, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
-                {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": "2020-01-01"},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_unavailable": True},
+                {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": "2020-01-01", "photo_unavailable": True},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},
@@ -322,8 +341,8 @@ class Phase3BranchDraftsTests(unittest.TestCase):
             publish_response.json()["draft"],
             {
                 "persons": [
-                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None},
-                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": "2020-01-01", "photo_url": None},
+                    {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_url": None, "photo_unavailable": True},
+                    {"local_key": "b", "name": "Luis", "gender": "male", "birth_date": "2020-01-01", "photo_url": None, "photo_unavailable": True},
                 ],
                 "relationships": payload["relationships"],
             },
@@ -366,11 +385,29 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(publish_response.status_code, 422, publish_response.text)
         self.assertIn("fecha de nacimiento", publish_response.json()["detail"])
 
+    def test_publish_requires_photo_or_unavailable_marker(self):
+        _, _, _, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
+            ],
+            "relationships": [
+                {"parent_key": None, "child_key": "a"},
+            ],
+        }
+
+        save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+
+        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        self.assertEqual(publish_response.status_code, 422, publish_response.text)
+        self.assertIn("foto", publish_response.json()["detail"])
+
     def test_reject_publish_when_branch_root_already_has_real_children(self):
         tree, _, child, branch = self.create_branch_link()
         payload = {
             "persons": [
-                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01"},
+                {"local_key": "a", "name": "Ana", "gender": "female", "birth_date": "2010-01-01", "photo_unavailable": True},
             ],
             "relationships": [
                 {"parent_key": None, "child_key": "a"},

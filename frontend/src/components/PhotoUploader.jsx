@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import Cropper from 'react-easy-crop';
 
 import {
@@ -28,6 +28,13 @@ const uploadPhotoBlob = async ({ blob, requestUpload, commitPhoto }) => {
     return commitResponse.data.photo_url;
 };
 
+const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(reader.result));
+    reader.addEventListener('error', () => reject(new Error('No se pudo leer la imagen.')));
+    reader.readAsDataURL(file);
+});
+
 const PhotoUploader = ({
     name,
     photoUrl,
@@ -36,6 +43,7 @@ const PhotoUploader = ({
     removePhoto,
     onPhotoChange,
     disabled = false,
+    helperText = 'Opcional, circular en el árbol.',
 }) => {
     const fileInputRef = useRef(null);
     const [imageSrc, setImageSrc] = useState('');
@@ -46,19 +54,13 @@ const PhotoUploader = ({
     const [error, setError] = useState('');
     const initials = useMemo(() => getInitials(name), [name]);
 
-    useEffect(() => () => {
-        if (imageSrc) {
-            URL.revokeObjectURL(imageSrc);
-        }
-    }, [imageSrc]);
-
     const openFileDialog = () => {
         if (!disabled && !busy) {
             fileInputRef.current?.click();
         }
     };
 
-    const handleFileChange = (event) => {
+    const handleFileChange = async (event) => {
         const file = event.target.files?.[0];
         event.target.value = '';
         const validationError = validateOriginalPhoto(file);
@@ -66,13 +68,19 @@ const PhotoUploader = ({
             setError(validationError);
             return;
         }
-        if (imageSrc) {
-            URL.revokeObjectURL(imageSrc);
-        }
-        setImageSrc(URL.createObjectURL(file));
-        setCrop({ x: 0, y: 0 });
-        setZoom(1);
+        setBusy(true);
         setError('');
+        try {
+            const nextImageSrc = await readFileAsDataUrl(file);
+            setImageSrc(nextImageSrc);
+            setCrop({ x: 0, y: 0 });
+            setZoom(1);
+        } catch (readError) {
+            setImageSrc('');
+            setError(readError.message || 'No se pudo leer la imagen.');
+        } finally {
+            setBusy(false);
+        }
     };
 
     const handleCropComplete = useCallback((_, croppedPixels) => {
@@ -80,9 +88,6 @@ const PhotoUploader = ({
     }, []);
 
     const handleCancelCrop = () => {
-        if (imageSrc) {
-            URL.revokeObjectURL(imageSrc);
-        }
         setImageSrc('');
         setError('');
     };
@@ -131,7 +136,7 @@ const PhotoUploader = ({
                 </div>
                 <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-gray-800">Foto</p>
-                    <p className="text-xs text-gray-500">Opcional, circular en el árbol.</p>
+                    <p className="text-xs text-gray-500">{helperText}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
                         <button
                             type="button"

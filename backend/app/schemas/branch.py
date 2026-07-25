@@ -30,9 +30,10 @@ class BranchPublicRootPerson(BaseModel):
 class BranchDraftPersonInput(BaseModel):
     local_key: str
     name: str
-    gender: Gender
+    gender: Gender | None = None
     birth_date: date | None = None
     photo_url: str | None = None
+    photo_unavailable: bool = False
 
 
 class BranchDraftRelationshipInput(BaseModel):

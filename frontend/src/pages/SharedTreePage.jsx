@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from 'react-router-dom';
 import { getSharedTree } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import { formatLongBirthDate } from '../utils/dates';
 import { getInitials } from '../utils/photos';
@@ -120,12 +121,14 @@ const SharedTreePage = () => {
                             </section>
                         )}
 
-                        <FamilyTree
-                            persons={persons}
-                            founderIds={founderIds}
-                            onPersonClick={setSelectedPerson}
-                            readOnly={true}
-                        />
+                        <TreeCanvasFrame variant="public">
+                            <FamilyTree
+                                persons={persons}
+                                founderIds={founderIds}
+                                onPersonClick={setSelectedPerson}
+                                readOnly={true}
+                            />
+                        </TreeCanvasFrame>
                     </>
                 )}
             </div>

@@ -18,6 +18,7 @@ import {
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import PhotoUploader from '../components/PhotoUploader';
 import ShareModal from '../components/ShareModal';
@@ -203,6 +204,7 @@ const TreePage = () => {
     const selectedPersonStatsTitle = selectedPersonDetails && founderIds.includes(selectedPersonDetails.id) && founderIds.length === 2
         ? 'Descendencia del núcleo fundador'
         : 'Descendencia';
+    const canEditFounders = descendantsByFounder.size === 0;
     const getVisibleProgenitorIds = (person) => (
         getProgenitorIds(person).filter((progenitorId) => !externalProgenitorIds.has(progenitorId))
     );
@@ -801,42 +803,50 @@ const TreePage = () => {
                         )}
 
                         <div className="space-y-3">
-                            <p className="text-sm text-gray-600">
-                                Define uno o dos fundadores para activar la descendencia del árbol.
-                            </p>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <select
-                                    value={founderSelection.founder_person_1_id}
-                                    onChange={(e) => handleFounderSelectionChange('founder_person_1_id', e.target.value)}
-                                    className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                >
-                                    <option value="">Fundador 1</option>
-                                    {persons.map((person) => (
-                                        <option key={person.id} value={person.id}>
-                                            {person.name}
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    value={founderSelection.founder_person_2_id}
-                                    onChange={(e) => handleFounderSelectionChange('founder_person_2_id', e.target.value)}
-                                    className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                >
-                                    <option value="">Fundador 2 opcional</option>
-                                    {persons.map((person) => (
-                                        <option key={person.id} value={person.id}>
-                                            {person.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <button
-                                onClick={handleSetFounders}
-                                disabled={settingFounders || persons.length === 0}
-                                className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 disabled:opacity-50"
-                            >
-                                {settingFounders ? 'Guardando...' : 'Guardar fundadores'}
-                            </button>
+                            {canEditFounders ? (
+                                <>
+                                    <p className="text-sm text-gray-600">
+                                        Define uno o dos fundadores para activar la descendencia del árbol.
+                                    </p>
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <select
+                                            value={founderSelection.founder_person_1_id}
+                                            onChange={(e) => handleFounderSelectionChange('founder_person_1_id', e.target.value)}
+                                            className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        >
+                                            <option value="">Fundador 1</option>
+                                            {persons.map((person) => (
+                                                <option key={person.id} value={person.id}>
+                                                    {person.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <select
+                                            value={founderSelection.founder_person_2_id}
+                                            onChange={(e) => handleFounderSelectionChange('founder_person_2_id', e.target.value)}
+                                            className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        >
+                                            <option value="">Fundador 2 opcional</option>
+                                            {persons.map((person) => (
+                                                <option key={person.id} value={person.id}>
+                                                    {person.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <button
+                                        onClick={handleSetFounders}
+                                        disabled={settingFounders || persons.length === 0}
+                                        className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 disabled:opacity-50"
+                                    >
+                                        {settingFounders ? 'Guardando...' : 'Guardar fundadores'}
+                                    </button>
+                                </>
+                            ) : (
+                                <p className="text-sm text-gray-600">
+                                    El núcleo fundador está definido.
+                                </p>
+                            )}
                             {!hasFounder && (
                                 <div className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
                                     Puedes crear personas sueltas mientras preparas el núcleo inicial. Los descendientes se habilitan cuando guardes el fundador 1.
@@ -1000,13 +1010,15 @@ const TreePage = () => {
                         </button>
                     </div>
                 ) : (
-                    <FamilyTree
-                        ref={familyTreeRef}
-                        persons={persons}
-                        founderIds={founderIds}
-                        onPersonClick={handleOpenEditModal}
-                        onAddChildClick={handleOpenAddChildModal}
-                    />
+                    <TreeCanvasFrame variant="admin">
+                        <FamilyTree
+                            ref={familyTreeRef}
+                            persons={persons}
+                            founderIds={founderIds}
+                            onPersonClick={handleOpenEditModal}
+                            onAddChildClick={handleOpenAddChildModal}
+                        />
+                    </TreeCanvasFrame>
                 )}
             </div>
 
