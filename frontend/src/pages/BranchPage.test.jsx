@@ -112,6 +112,10 @@ describe('BranchPage collaborative UX', () => {
             });
         });
 
+        expect(await screen.findByText('Raíz de la rama')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Ana Pérez.*Completar/s })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Ana Pérez.*Completar/s }));
         expect(await screen.findByLabelText('Género')).toHaveValue('');
         expect(screen.getByTestId('photo-uploader')).toHaveTextContent('Ana Pérez');
         randomUuidSpy.mockRestore();
@@ -223,7 +227,7 @@ describe('BranchPage collaborative UX', () => {
         });
         expect(await screen.findByText('Rama publicada')).toBeInTheDocument();
         expect(screen.getByTestId('branch-family-tree')).toHaveAttribute('data-readonly', 'yes');
-        expect(screen.getByTestId('branch-family-tree')).toHaveClass('h-[calc(100vh-110px)]');
+        expect(screen.getByTestId('branch-family-tree').parentElement).toHaveClass('h-[calc(100vh-110px)]');
         expect(screen.queryByRole('button', { name: 'Guardar borrador' })).not.toBeInTheDocument();
     });
 

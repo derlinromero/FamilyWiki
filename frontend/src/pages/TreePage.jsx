@@ -18,6 +18,7 @@ import {
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import PhotoUploader from '../components/PhotoUploader';
 import ShareModal from '../components/ShareModal';
@@ -1009,13 +1010,15 @@ const TreePage = () => {
                         </button>
                     </div>
                 ) : (
-                    <FamilyTree
-                        ref={familyTreeRef}
-                        persons={persons}
-                        founderIds={founderIds}
-                        onPersonClick={handleOpenEditModal}
-                        onAddChildClick={handleOpenAddChildModal}
-                    />
+                    <TreeCanvasFrame variant="admin">
+                        <FamilyTree
+                            ref={familyTreeRef}
+                            persons={persons}
+                            founderIds={founderIds}
+                            onPersonClick={handleOpenEditModal}
+                            onAddChildClick={handleOpenAddChildModal}
+                        />
+                    </TreeCanvasFrame>
                 )}
             </div>
 

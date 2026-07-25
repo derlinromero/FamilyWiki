@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import FamilyTree from '../components/FamilyTree';
 import PhotoUploader from '../components/PhotoUploader';
+import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import {
     commitBranchDraftPhoto,
     createBranchDraftPhotoUpload,
@@ -494,7 +495,6 @@ const BranchPage = () => {
 
         const normalizedDraft = setDraftState(nextDraft);
         setNewChildName('');
-        setSelectedKey(newKey);
         setActiveTab('complete');
         await saveDraftPayload(normalizedDraft);
     };
@@ -621,15 +621,16 @@ const BranchPage = () => {
                         <h1 className="text-lg font-semibold text-stone-950">{branch.root_person.name}</h1>
                     </header>
                     {previewGraph && (
-                        <FamilyTree
-                            persons={previewGraph.persons}
-                            founderIds={previewGraph.founderIds}
-                            readOnly
-                            showNodeActions={false}
-                            showControls
-                            showMiniMap={false}
-                            className="h-[calc(100vh-110px)] min-h-[520px] rounded-lg border border-stone-200 bg-white"
-                        />
+                        <TreeCanvasFrame variant="branchPublished">
+                            <FamilyTree
+                                persons={previewGraph.persons}
+                                founderIds={previewGraph.founderIds}
+                                readOnly
+                                showNodeActions={false}
+                                showControls
+                                showMiniMap={false}
+                            />
+                        </TreeCanvasFrame>
                     )}
                     {publishMessage && <p className="mt-3 text-sm text-emerald-700">{publishMessage}</p>}
                 </main>
@@ -859,21 +860,37 @@ const BranchPage = () => {
 
                         <div className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
                             <h3 className="text-base font-semibold text-stone-950">Hijos</h3>
-                            <p className="mt-1 text-sm text-stone-500">Primero completa esta persona; luego agrega sus hijos si los tiene.</p>
+                            <p className="mt-1 text-sm text-stone-500">Agrega todos sus hijos aquí. Después entra a cada hijo para completar su información y su propia subrama.</p>
                             <div className="mt-3 space-y-2">
                                 {selectedChildren.length === 0 ? (
                                     <p className="text-sm text-stone-500">Todavía no hay hijos agregados para esta persona.</p>
-                                ) : selectedChildren.map((child) => (
-                                    <button
-                                        key={child.local_key}
-                                        type="button"
-                                        onClick={() => handleSelectPerson(child.local_key)}
-                                        className="flex w-full items-center justify-between rounded-lg border border-stone-200 px-3 py-2 text-left text-sm"
-                                    >
-                                        <span>{child.name}</span>
-                                        <span className="text-stone-400">Editar</span>
-                                    </button>
-                                ))}
+                                ) : selectedChildren.map((child) => {
+                                    const childIssues = collectPersonPublishIssues(child);
+                                    return (
+                                        <button
+                                            key={child.local_key}
+                                            type="button"
+                                            onClick={() => handleSelectPerson(child.local_key)}
+                                            className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm transition ${
+                                                childIssues.length > 0
+                                                    ? 'border-amber-200 bg-amber-50 text-amber-950'
+                                                    : 'border-stone-200 bg-white text-stone-900'
+                                            }`}
+                                        >
+                                            <span className="min-w-0">
+                                                <span className="block truncate font-medium">{child.name}</span>
+                                                {childIssues.length > 0 && (
+                                                    <span className="block truncate text-xs text-amber-800">
+                                                        {childIssues.join(' · ')}
+                                                    </span>
+                                                )}
+                                            </span>
+                                            <span className="shrink-0 text-xs font-semibold text-stone-500">
+                                                {childIssues.length > 0 ? 'Completar' : 'Editar'}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
                             </div>
                             <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                                 <input
@@ -913,16 +930,17 @@ const BranchPage = () => {
                             <h2 className="text-lg font-semibold text-stone-950">Vista previa</h2>
                             <p className="text-sm text-stone-500">Toca una persona para editarla.</p>
                         </div>
-                        <FamilyTree
-                            persons={previewGraph.persons}
-                            founderIds={previewGraph.founderIds}
-                            readOnly
-                            showNodeActions={false}
-                            showControls
-                            showMiniMap={false}
-                            className="h-[calc(100vh-210px)] min-h-[460px] rounded-lg border border-stone-200"
-                            onPersonClick={(person) => handleSelectPerson(person.local_key ?? ROOT_KEY)}
-                        />
+                        <TreeCanvasFrame variant="collaboration">
+                            <FamilyTree
+                                persons={previewGraph.persons}
+                                founderIds={previewGraph.founderIds}
+                                readOnly
+                                showNodeActions={false}
+                                showControls
+                                showMiniMap={false}
+                                onPersonClick={(person) => handleSelectPerson(person.local_key ?? ROOT_KEY)}
+                            />
+                        </TreeCanvasFrame>
                     </section>
                 )}
 

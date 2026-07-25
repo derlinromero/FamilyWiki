@@ -230,7 +230,7 @@ const FamilyTree = forwardRef(({
     showNodeActions = true,
     showControls = true,
     showMiniMap = true,
-    className = 'h-[calc(100vh-200px)]',
+    className = 'h-full',
 }, ref) => {
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
@@ -251,12 +251,46 @@ const FamilyTree = forwardRef(({
 
     const [nodes, setNodes, onNodesChange] = useNodesState(layoutNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(layoutEdges);
+    const viewportKey = useMemo(() => (
+        nodes
+            .map((node) => `${node.id}:${Math.round(node.position.x)}:${Math.round(node.position.y)}`)
+            .join('|')
+    ), [nodes]);
 
     useEffect(() => {
         const { nodes: newNodes, edges: newEdges } = calculateTreeLayout(persons);
         setNodes(newNodes);
         setEdges(newEdges);
     }, [persons, calculateTreeLayout, setNodes, setEdges]);
+
+    const fitTree = useCallback((duration = 0) => {
+        if (!reactFlowInstance || nodes.length === 0) return undefined;
+
+        const frameId = window.requestAnimationFrame(() => {
+            reactFlowInstance.fitView({
+                padding: 0.18,
+                duration,
+                includeHiddenNodes: false,
+            });
+        });
+
+        return () => window.cancelAnimationFrame(frameId);
+    }, [reactFlowInstance, nodes.length]);
+
+    useEffect(() => fitTree(), [fitTree, viewportKey, edges.length]);
+
+    useEffect(() => {
+        if (!wrapperRef.current || typeof ResizeObserver === 'undefined') {
+            return undefined;
+        }
+
+        const observer = new ResizeObserver(() => {
+            fitTree();
+        });
+        observer.observe(wrapperRef.current);
+
+        return () => observer.disconnect();
+    }, [fitTree]);
 
     useImperativeHandle(ref, () => ({
         async exportAsPdf(fileName = 'family-tree.pdf') {
@@ -307,7 +341,7 @@ const FamilyTree = forwardRef(({
     }), [nodes, reactFlowInstance]);
 
     return (
-        <div ref={wrapperRef} className={`w-full bg-gray-50 rounded-lg border-2 border-gray-200 ${className}`}>
+        <div ref={wrapperRef} className={`w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 ${className}`}>
             <ReactFlow
                 nodes={nodes}
                 edges={edges}
@@ -326,6 +360,7 @@ const FamilyTree = forwardRef(({
                 zoomOnScroll
                 zoomOnPinch
                 fitView
+                fitViewOptions={{ padding: 0.18, includeHiddenNodes: false }}
                 minZoom={0.1}
                 maxZoom={2}
                 defaultViewport={{ x: 0, y: 0, zoom: 0.8 }}
