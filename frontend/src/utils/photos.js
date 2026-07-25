@@ -24,7 +24,17 @@ export function validateOriginalPhoto(file) {
 function createImage(src) {
     return new Promise((resolve, reject) => {
         const image = new Image();
-        image.addEventListener('load', () => resolve(image));
+        image.decoding = 'async';
+        image.addEventListener('load', async () => {
+            try {
+                if (typeof image.decode === 'function') {
+                    await image.decode();
+                }
+            } catch {
+                // Some browsers resolve load after decoding and reject decode on cached/blob images.
+            }
+            resolve(image);
+        });
         image.addEventListener('error', () => reject(new Error('No se pudo leer la imagen.')));
         image.src = src;
     });

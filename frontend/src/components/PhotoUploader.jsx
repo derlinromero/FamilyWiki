@@ -45,13 +45,19 @@ const PhotoUploader = ({
     const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const imageObjectUrlRef = useRef('');
     const initials = useMemo(() => getInitials(name), [name]);
 
-    useEffect(() => () => {
-        if (imageSrc) {
-            URL.revokeObjectURL(imageSrc);
+    const revokeImageObjectUrl = useCallback(() => {
+        if (imageObjectUrlRef.current) {
+            URL.revokeObjectURL(imageObjectUrlRef.current);
+            imageObjectUrlRef.current = '';
         }
-    }, [imageSrc]);
+    }, []);
+
+    useEffect(() => () => {
+        revokeImageObjectUrl();
+    }, [revokeImageObjectUrl]);
 
     const openFileDialog = () => {
         if (!disabled && !busy) {
@@ -67,10 +73,10 @@ const PhotoUploader = ({
             setError(validationError);
             return;
         }
-        if (imageSrc) {
-            URL.revokeObjectURL(imageSrc);
-        }
-        setImageSrc(URL.createObjectURL(file));
+        revokeImageObjectUrl();
+        const nextImageSrc = URL.createObjectURL(file);
+        imageObjectUrlRef.current = nextImageSrc;
+        setImageSrc(nextImageSrc);
         setCrop({ x: 0, y: 0 });
         setZoom(1);
         setError('');
@@ -81,9 +87,7 @@ const PhotoUploader = ({
     }, []);
 
     const handleCancelCrop = () => {
-        if (imageSrc) {
-            URL.revokeObjectURL(imageSrc);
-        }
+        revokeImageObjectUrl();
         setImageSrc('');
         setError('');
     };
