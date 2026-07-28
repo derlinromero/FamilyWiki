@@ -181,6 +181,45 @@ function collectPersonPublishIssues(person) {
     return issues;
 }
 
+function getPersonCompletionDisplay({ isRoot = false, name = '', issues = [] }) {
+    if (isRoot) {
+        return {
+            box: 'border-stone-200 bg-stone-100 shadow-sm',
+            accent: 'bg-stone-300',
+            labelClass: 'text-stone-500',
+            detailClass: 'text-stone-500',
+            actionClass: 'text-stone-500',
+            label: 'Persona principal',
+            detail: 'Raíz de la rama',
+            action: 'Raíz',
+        };
+    }
+
+    if (issues.length === 0) {
+        return {
+            box: 'border-emerald-200 bg-emerald-50 shadow-sm shadow-emerald-900/5',
+            accent: 'bg-emerald-400',
+            labelClass: 'text-emerald-700',
+            detailClass: 'text-emerald-700',
+            actionClass: 'text-emerald-700',
+            label: 'Ya está completo',
+            detail: 'Información completa',
+            action: 'Listo',
+        };
+    }
+
+    return {
+        box: 'border-amber-200 bg-amber-50 shadow-sm shadow-amber-900/5',
+        accent: 'bg-amber-400',
+        labelClass: 'text-amber-700',
+        detailClass: 'text-amber-800',
+        actionClass: 'text-amber-700',
+        label: 'Estás completando',
+        detail: issues.join(' · ') || `${name || 'Esta persona'} tiene información pendiente`,
+        action: 'Completar',
+    };
+}
+
 function collectDraftPublishIssues(draft) {
     return draft.persons.flatMap((person) => (
         collectPersonPublishIssues(person).map((issue) => `${person.name || 'Una persona'}: ${issue}.`)
@@ -342,32 +381,11 @@ const BranchPage = () => {
         ? (childrenByParent.get(null) || []).map((childKey) => personsByKey[childKey]).filter(Boolean)
         : (childrenByParent.get(selectedKey) || []).map((childKey) => personsByKey[childKey]).filter(Boolean);
     const selectedIssues = selectedKey !== ROOT_KEY && selectedPerson ? collectPersonPublishIssues(selectedPerson) : [];
-    const selectedPersonIsComplete = selectedKey !== ROOT_KEY && selectedIssues.length === 0;
-    const selectedPersonSummaryClasses = selectedKey === ROOT_KEY
-        ? {
-            box: 'border-stone-200 bg-stone-100 shadow-sm',
-            accent: 'bg-stone-300',
-            label: 'text-stone-500',
-            detail: 'text-stone-500',
-        }
-        : selectedPersonIsComplete
-            ? {
-                box: 'border-emerald-200 bg-emerald-50 shadow-sm shadow-emerald-900/5',
-                accent: 'bg-emerald-400',
-                label: 'text-emerald-700',
-                detail: 'text-emerald-700',
-            }
-            : {
-                box: 'border-amber-200 bg-amber-50 shadow-sm shadow-amber-900/5',
-                accent: 'bg-amber-400',
-                label: 'text-amber-700',
-                detail: 'text-amber-800',
-            };
-    const selectedPersonSummaryLabel = selectedKey === ROOT_KEY
-        ? 'Persona principal'
-        : selectedPersonIsComplete
-            ? 'Ya está completo'
-            : 'Estás completando';
+    const selectedPersonDisplay = getPersonCompletionDisplay({
+        isRoot: selectedKey === ROOT_KEY,
+        name: selectedPerson?.name,
+        issues: selectedIssues,
+    });
     const nextPendingItem = familyItems.find((item) => !item.isRoot && item.issues.length > 0);
     const shouldShowNextPendingButton = nextPendingItem && selectedKey !== nextPendingItem.key && selectedChildren.length === 0;
     const completeCount = draft.persons.filter((person) => collectPersonPublishIssues(person).length === 0).length;
@@ -687,17 +705,17 @@ const BranchPage = () => {
                                 >
                                     Elegir familiar
                                 </button>
-                                <div className={`relative min-w-0 flex-1 overflow-hidden rounded-lg border px-3 py-2 transition-colors ${selectedPersonSummaryClasses.box}`}>
-                                    <div className={`absolute inset-y-0 left-0 w-1 ${selectedPersonSummaryClasses.accent}`} />
+                                <div className={`relative min-w-0 flex-1 overflow-hidden rounded-lg border px-3 py-2 transition-colors ${selectedPersonDisplay.box}`}>
+                                    <div className={`absolute inset-y-0 left-0 w-1 ${selectedPersonDisplay.accent}`} />
                                     <div className="min-w-0 pl-2">
-                                        <p className={`text-[11px] font-semibold uppercase tracking-wide ${selectedPersonSummaryClasses.label}`}>
-                                            {selectedPersonSummaryLabel}
+                                        <p className={`text-[11px] font-semibold uppercase tracking-wide ${selectedPersonDisplay.labelClass}`}>
+                                            {selectedPersonDisplay.label}
                                         </p>
                                         <p className="truncate text-sm font-medium text-stone-900">
                                             {selectedPerson?.name || 'Selecciona una persona'}
                                         </p>
-                                        <p className={`text-xs ${selectedPersonSummaryClasses.detail}`}>
-                                            {selectedKey === ROOT_KEY ? 'Raíz de la rama' : selectedIssues.length === 0 ? 'Completa' : selectedIssues.join(' · ')}
+                                        <p className={`text-xs ${selectedPersonDisplay.detailClass}`}>
+                                            {selectedKey === ROOT_KEY ? selectedPersonDisplay.detail : selectedIssues.length === 0 ? 'Completa' : selectedPersonDisplay.detail}
                                         </p>
                                     </div>
                                 </div>
@@ -900,27 +918,26 @@ const BranchPage = () => {
                                     <p className="text-sm text-stone-500">Todavía no hay hijos agregados para esta persona.</p>
                                 ) : selectedChildren.map((child) => {
                                     const childIssues = collectPersonPublishIssues(child);
+                                    const childDisplay = getPersonCompletionDisplay({
+                                        name: child.name,
+                                        issues: childIssues,
+                                    });
                                     return (
                                         <button
                                             key={child.local_key}
                                             type="button"
                                             onClick={() => handleSelectPerson(child.local_key)}
-                                            className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm transition ${
-                                                childIssues.length > 0
-                                                    ? 'border-amber-200 bg-amber-50 text-amber-950'
-                                                    : 'border-stone-200 bg-white text-stone-900'
-                                            }`}
+                                            className={`relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left text-sm transition ${childDisplay.box}`}
                                         >
+                                            <span className={`absolute inset-y-0 left-0 w-1 ${childDisplay.accent}`} />
                                             <span className="min-w-0">
-                                                <span className="block truncate font-medium">{child.name}</span>
-                                                {childIssues.length > 0 && (
-                                                    <span className="block truncate text-xs text-amber-800">
-                                                        {childIssues.join(' · ')}
-                                                    </span>
-                                                )}
+                                                <span className="block truncate pl-2 font-medium text-stone-900">{child.name}</span>
+                                                <span className={`block truncate pl-2 text-xs ${childDisplay.detailClass}`}>
+                                                    {childDisplay.detail}
+                                                </span>
                                             </span>
-                                            <span className="shrink-0 text-xs font-semibold text-stone-500">
-                                                {childIssues.length > 0 ? 'Completar' : 'Editar'}
+                                            <span className={`shrink-0 text-xs font-semibold ${childDisplay.actionClass}`}>
+                                                {childDisplay.action}
                                             </span>
                                         </button>
                                     );
