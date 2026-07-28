@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/authContext';
 
 const Register = () => {
     const [email, setEmail] = useState('');
@@ -10,7 +10,6 @@ const Register = () => {
     const [success, setSuccess] = useState(false);
     const [loading, setLoading] = useState(false);
     const { register } = useAuth();
-    const navigate = useNavigate();
 
     const handleSubmit = async (e) => {
         e.preventDefault();
