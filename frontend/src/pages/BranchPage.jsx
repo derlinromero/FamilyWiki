@@ -619,7 +619,7 @@ const BranchPage = () => {
         }
     };
 
-    const handleDeleteNode = (localKey) => {
+    const handleDeleteNode = (localKey, { nextSelectedKey = ROOT_KEY } = {}) => {
         if (!localKey || localKey === ROOT_KEY) return;
         const personName = personsByKey[localKey]?.name || 'esta persona';
         const shouldDelete = window.confirm(
@@ -629,7 +629,10 @@ const BranchPage = () => {
 
         const nextDraft = removeDraftSubtree(draftRef.current, localKey);
         setDraftState(nextDraft);
-        setSelectedKey(ROOT_KEY);
+        const shouldKeepSelection = nextSelectedKey === ROOT_KEY || nextDraft.persons.some(
+            (person) => person.local_key === nextSelectedKey
+        );
+        setSelectedKey(shouldKeepSelection ? nextSelectedKey : ROOT_KEY);
     };
 
     if (loading) {
@@ -923,23 +926,39 @@ const BranchPage = () => {
                                         issues: childIssues,
                                     });
                                     return (
-                                        <button
+                                        <div
                                             key={child.local_key}
-                                            type="button"
-                                            onClick={() => handleSelectPerson(child.local_key)}
-                                            className={`relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left text-sm transition ${childDisplay.box}`}
+                                            className={`relative flex w-full items-stretch gap-2 overflow-hidden rounded-lg border p-2 text-sm transition ${childDisplay.box}`}
                                         >
                                             <span className={`absolute inset-y-0 left-0 w-1 ${childDisplay.accent}`} />
-                                            <span className="min-w-0">
-                                                <span className="block truncate pl-2 font-medium text-stone-900">{child.name}</span>
-                                                <span className={`block truncate pl-2 text-xs ${childDisplay.detailClass}`}>
-                                                    {childDisplay.detail}
+                                            <button
+                                                type="button"
+                                                onClick={() => handleSelectPerson(child.local_key)}
+                                                className="min-w-0 flex-1 rounded-md px-2 py-1 text-left transition hover:bg-white/60 focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                            >
+                                                <span className="flex items-center justify-between gap-3">
+                                                    <span className="min-w-0">
+                                                        <span className="block truncate font-medium text-stone-900">{child.name}</span>
+                                                        <span className={`block truncate text-xs ${childDisplay.detailClass}`}>
+                                                            {childDisplay.detail}
+                                                        </span>
+                                                    </span>
+                                                    <span className={`shrink-0 text-xs font-semibold ${childDisplay.actionClass}`}>
+                                                        {childDisplay.action}
+                                                    </span>
                                                 </span>
-                                            </span>
-                                            <span className={`shrink-0 text-xs font-semibold ${childDisplay.actionClass}`}>
-                                                {childDisplay.action}
-                                            </span>
-                                        </button>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    handleDeleteNode(child.local_key, { nextSelectedKey: selectedKey });
+                                                }}
+                                                className="shrink-0 rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-200"
+                                            >
+                                                Eliminar
+                                            </button>
+                                        </div>
                                     );
                                 })}
                             </div>
