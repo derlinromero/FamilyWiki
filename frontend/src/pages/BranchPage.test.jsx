@@ -188,6 +188,11 @@ describe('BranchPage collaborative UX', () => {
         renderBranchPage();
 
         fireEvent.click(await screen.findByRole('button', { name: 'Vista previa' }));
+        expect(screen.queryByRole('button', { name: 'Elegir familiar' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Ya está completo')).not.toBeInTheDocument();
+        expect(screen.queryByText('Estás completando')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Completar' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Revisar' })).toBeInTheDocument();
         expect(screen.getByTestId('branch-family-tree')).toHaveAttribute('data-readonly', 'yes');
         fireEvent.click(screen.getByRole('button', { name: 'Seleccionar Ana Pérez' }));
         expect(await screen.findByDisplayValue('Ana Pérez')).toBeInTheDocument();
@@ -203,6 +208,10 @@ describe('BranchPage collaborative UX', () => {
         renderBranchPage();
 
         fireEvent.click(await screen.findByRole('button', { name: 'Revisar' }));
+        expect(screen.queryByRole('button', { name: 'Elegir familiar' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Estás completando')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Completar' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Vista previa' })).toBeInTheDocument();
         expect(screen.getByText('Pendientes antes de publicar')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Publicar rama' })).toBeDisabled();
     });
