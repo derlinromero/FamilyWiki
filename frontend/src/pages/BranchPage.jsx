@@ -676,40 +676,44 @@ const BranchPage = () => {
                 </header>
 
                 <div className="sticky top-0 z-30 -mx-3 border-y border-stone-200 bg-white/95 px-3 py-3 backdrop-blur sm:static sm:mx-0 sm:mb-4 sm:rounded-lg sm:border sm:px-4">
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setFamilyDrawerOpen(true)}
-                            className="rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium text-stone-700"
-                        >
-                            Elegir familiar
-                        </button>
-                        <div className={`relative min-w-0 flex-1 overflow-hidden rounded-lg border px-3 py-2 transition-colors ${selectedPersonSummaryClasses.box}`}>
-                            <div className={`absolute inset-y-0 left-0 w-1 ${selectedPersonSummaryClasses.accent}`} />
-                            <div className="min-w-0 pl-2">
-                                <p className={`text-[11px] font-semibold uppercase tracking-wide ${selectedPersonSummaryClasses.label}`}>
-                                    {selectedPersonSummaryLabel}
-                                </p>
-                                <p className="truncate text-sm font-medium text-stone-900">
-                                    {selectedPerson?.name || 'Selecciona una persona'}
-                                </p>
-                                <p className={`text-xs ${selectedPersonSummaryClasses.detail}`}>
-                                    {selectedKey === ROOT_KEY ? 'Raíz de la rama' : selectedIssues.length === 0 ? 'Completa' : selectedIssues.join(' · ')}
-                                </p>
+                    {activeTab === 'complete' && (
+                        <>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setFamilyDrawerOpen(true)}
+                                    className="rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium text-stone-700"
+                                >
+                                    Elegir familiar
+                                </button>
+                                <div className={`relative min-w-0 flex-1 overflow-hidden rounded-lg border px-3 py-2 transition-colors ${selectedPersonSummaryClasses.box}`}>
+                                    <div className={`absolute inset-y-0 left-0 w-1 ${selectedPersonSummaryClasses.accent}`} />
+                                    <div className="min-w-0 pl-2">
+                                        <p className={`text-[11px] font-semibold uppercase tracking-wide ${selectedPersonSummaryClasses.label}`}>
+                                            {selectedPersonSummaryLabel}
+                                        </p>
+                                        <p className="truncate text-sm font-medium text-stone-900">
+                                            {selectedPerson?.name || 'Selecciona una persona'}
+                                        </p>
+                                        <p className={`text-xs ${selectedPersonSummaryClasses.detail}`}>
+                                            {selectedKey === ROOT_KEY ? 'Raíz de la rama' : selectedIssues.length === 0 ? 'Completa' : selectedIssues.join(' · ')}
+                                        </p>
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                    </div>
-                    {nextPendingItem && selectedKey !== nextPendingItem.key && (
-                        <button
-                            type="button"
-                            onClick={() => handleSelectPerson(nextPendingItem.key)}
-                            className="mt-3 w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-sm text-amber-900"
-                        >
-                            <span className="font-medium">Siguiente pendiente: {nextPendingItem.name}</span>
-                            <span className="block text-xs">{nextPendingItem.issues.join(' · ')}</span>
-                        </button>
+                            {nextPendingItem && selectedKey !== nextPendingItem.key && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleSelectPerson(nextPendingItem.key)}
+                                    className="mt-3 w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-sm text-amber-900"
+                                >
+                                    <span className="font-medium">Siguiente pendiente: {nextPendingItem.name}</span>
+                                    <span className="block text-xs">{nextPendingItem.issues.join(' · ')}</span>
+                                </button>
+                            )}
+                        </>
                     )}
-                    <div className="mt-3 grid grid-cols-3 rounded-lg bg-stone-100 p-1 text-sm font-medium">
+                    <div className={`${activeTab === 'complete' ? 'mt-3' : ''} grid grid-cols-3 rounded-lg bg-stone-100 p-1 text-sm font-medium`}>
                         {[
                             ['complete', 'Completar'],
                             ['preview', 'Vista previa'],
