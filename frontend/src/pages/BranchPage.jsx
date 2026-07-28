@@ -342,6 +342,32 @@ const BranchPage = () => {
         ? (childrenByParent.get(null) || []).map((childKey) => personsByKey[childKey]).filter(Boolean)
         : (childrenByParent.get(selectedKey) || []).map((childKey) => personsByKey[childKey]).filter(Boolean);
     const selectedIssues = selectedKey !== ROOT_KEY && selectedPerson ? collectPersonPublishIssues(selectedPerson) : [];
+    const selectedPersonIsComplete = selectedKey !== ROOT_KEY && selectedIssues.length === 0;
+    const selectedPersonSummaryClasses = selectedKey === ROOT_KEY
+        ? {
+            box: 'border-stone-200 bg-stone-100 shadow-sm',
+            accent: 'bg-stone-300',
+            label: 'text-stone-500',
+            detail: 'text-stone-500',
+        }
+        : selectedPersonIsComplete
+            ? {
+                box: 'border-emerald-200 bg-emerald-50 shadow-sm shadow-emerald-900/5',
+                accent: 'bg-emerald-400',
+                label: 'text-emerald-700',
+                detail: 'text-emerald-700',
+            }
+            : {
+                box: 'border-amber-200 bg-amber-50 shadow-sm shadow-amber-900/5',
+                accent: 'bg-amber-400',
+                label: 'text-amber-700',
+                detail: 'text-amber-800',
+            };
+    const selectedPersonSummaryLabel = selectedKey === ROOT_KEY
+        ? 'Persona principal'
+        : selectedPersonIsComplete
+            ? 'Ya está completo'
+            : 'Estás completando';
     const nextPendingItem = familyItems.find((item) => !item.isRoot && item.issues.length > 0);
     const completeCount = draft.persons.filter((person) => collectPersonPublishIssues(person).length === 0).length;
     const photoPendingCount = draft.persons.filter((person) => !person.photo_url && !person.photo_unavailable).length;
@@ -658,16 +684,19 @@ const BranchPage = () => {
                         >
                             Elegir familiar
                         </button>
-                        <div className="min-w-0 flex-1 rounded-lg bg-stone-100 px-3 py-2">
-                            <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-                                Estás completando
-                            </p>
-                            <p className="truncate text-sm font-medium text-stone-900">
-                                {selectedPerson?.name || 'Selecciona una persona'}
-                            </p>
-                            <p className="text-xs text-stone-500">
-                                {selectedKey === ROOT_KEY ? 'Raíz de la rama' : selectedIssues.length === 0 ? 'Completa' : selectedIssues.join(' · ')}
-                            </p>
+                        <div className={`relative min-w-0 flex-1 overflow-hidden rounded-lg border px-3 py-2 transition-colors ${selectedPersonSummaryClasses.box}`}>
+                            <div className={`absolute inset-y-0 left-0 w-1 ${selectedPersonSummaryClasses.accent}`} />
+                            <div className="min-w-0 pl-2">
+                                <p className={`text-[11px] font-semibold uppercase tracking-wide ${selectedPersonSummaryClasses.label}`}>
+                                    {selectedPersonSummaryLabel}
+                                </p>
+                                <p className="truncate text-sm font-medium text-stone-900">
+                                    {selectedPerson?.name || 'Selecciona una persona'}
+                                </p>
+                                <p className={`text-xs ${selectedPersonSummaryClasses.detail}`}>
+                                    {selectedKey === ROOT_KEY ? 'Raíz de la rama' : selectedIssues.length === 0 ? 'Completa' : selectedIssues.join(' · ')}
+                                </p>
+                            </div>
                         </div>
                     </div>
                     {nextPendingItem && selectedKey !== nextPendingItem.key && (
