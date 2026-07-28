@@ -369,6 +369,7 @@ const BranchPage = () => {
             ? 'Ya está completo'
             : 'Estás completando';
     const nextPendingItem = familyItems.find((item) => !item.isRoot && item.issues.length > 0);
+    const shouldShowNextPendingButton = nextPendingItem && selectedKey !== nextPendingItem.key && selectedChildren.length === 0;
     const completeCount = draft.persons.filter((person) => collectPersonPublishIssues(person).length === 0).length;
     const photoPendingCount = draft.persons.filter((person) => !person.photo_url && !person.photo_unavailable).length;
     const hasValidationIssues = validationIssues.length > 0;
@@ -701,7 +702,7 @@ const BranchPage = () => {
                                     </div>
                                 </div>
                             </div>
-                            {nextPendingItem && selectedKey !== nextPendingItem.key && (
+                            {shouldShowNextPendingButton && (
                                 <button
                                     type="button"
                                     onClick={() => handleSelectPerson(nextPendingItem.key)}
