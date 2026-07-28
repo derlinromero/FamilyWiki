@@ -498,10 +498,24 @@ const BranchPage = () => {
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, [dirty, isReadOnly]);
 
+    const scrollToPageTop = () => {
+        window.requestAnimationFrame(() => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+    };
+
+    const handleChangeTab = (tab) => {
+        setActiveTab(tab);
+        if (tab === 'complete') {
+            scrollToPageTop();
+        }
+    };
+
     const handleSelectPerson = (key, tab = 'complete') => {
         setSelectedKey(key);
         setFamilyDrawerOpen(false);
         setActiveTab(tab);
+        scrollToPageTop();
     };
 
     const handleUpdateSelectedPerson = (changes) => {
@@ -744,7 +758,7 @@ const BranchPage = () => {
                             <button
                                 key={key}
                                 type="button"
-                                onClick={() => setActiveTab(key)}
+                                onClick={() => handleChangeTab(key)}
                                 className={`rounded-md px-2 py-2 transition ${
                                     activeTab === key ? 'bg-white text-stone-950 shadow-sm' : 'text-stone-600'
                                 }`}

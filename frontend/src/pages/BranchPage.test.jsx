@@ -69,6 +69,11 @@ describe('BranchPage collaborative UX', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubGlobal('confirm', vi.fn(() => true));
+        vi.stubGlobal('scrollTo', vi.fn());
+        vi.stubGlobal('requestAnimationFrame', (callback) => {
+            callback();
+            return 1;
+        });
         vi.useRealTimers();
     });
 
@@ -118,6 +123,7 @@ describe('BranchPage collaborative UX', () => {
         fireEvent.click(screen.getByRole('button', { name: /Ana Pérez.*Completar/s }));
         expect(await screen.findByLabelText('Género')).toHaveValue('');
         expect(screen.getByTestId('photo-uploader')).toHaveTextContent('Ana Pérez');
+        expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
         randomUuidSpy.mockRestore();
     });
 
@@ -133,7 +139,7 @@ describe('BranchPage collaborative UX', () => {
 
         renderBranchPage('token-edit');
 
-        fireEvent.click(await screen.findByRole('button', { name: /Siguiente pendiente: Ana Pérez/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /Ana Pérez.*Completar/s }));
         fireEvent.change(screen.getByLabelText('Género'), { target: { value: 'female' } });
         fireEvent.change(screen.getByLabelText('Fecha de nacimiento'), { target: { value: '2010-05-10' } });
         fireEvent.click(screen.getByLabelText('No tengo foto de esta persona'));
@@ -176,6 +182,7 @@ describe('BranchPage collaborative UX', () => {
 
         fireEvent.click(within(drawer).getByRole('button', { name: /Luis Pérez/ }));
         expect(await screen.findByDisplayValue('Luis Pérez')).toBeInTheDocument();
+        expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
     });
 
     it('uses the preview tab as read-only navigation into editing', async () => {
@@ -196,6 +203,19 @@ describe('BranchPage collaborative UX', () => {
         expect(screen.getByTestId('branch-family-tree')).toHaveAttribute('data-readonly', 'yes');
         fireEvent.click(screen.getByRole('button', { name: 'Seleccionar Ana Pérez' }));
         expect(await screen.findByDisplayValue('Ana Pérez')).toBeInTheDocument();
+        expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+    });
+
+    it('scrolls to the top when returning to the complete tab', async () => {
+        apiMocks.getPublicBranch.mockResolvedValue({ data: branchResponse() });
+
+        renderBranchPage();
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Revisar' }));
+        expect(window.scrollTo).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Completar' }));
+        expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
     });
 
     it('keeps publish disabled until the review has no pending items and no dirty changes', async () => {
