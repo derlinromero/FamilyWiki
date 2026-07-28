@@ -15,7 +15,6 @@ const getFamilyKey = (parentIds) => getUnionKey(parentIds);
 
 const estimatePersonNodeHeight = ({
     person,
-    isFounder,
     visibleChildrenCount,
     hasNodeActions,
     isDisconnected,
@@ -227,7 +226,6 @@ export const buildFamilyGraph = ({
             && !descendantIds.has(personId);
         const height = estimatePersonNodeHeight({
             person,
-            isFounder: founderIdSet.has(personId),
             visibleChildrenCount: (visibleChildrenByParent[personId] || []).length,
             hasNodeActions: Boolean(onAddChildClick),
             isDisconnected,
