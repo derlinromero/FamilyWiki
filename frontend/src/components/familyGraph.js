@@ -115,6 +115,7 @@ export const buildFamilyGraph = ({
     );
     const visiblePersonIdList = Object.keys(visiblePeopleById).map(Number).sort(sortPersonIds);
     const visibleChildrenByParent = Object.fromEntries(visiblePersonIdList.map((personId) => [personId, []]));
+    const visibleProgenitorCountByPersonId = {};
     const familyGroups = {};
     const childFamilyKey = {};
 
@@ -123,6 +124,7 @@ export const buildFamilyGraph = ({
         const visibleParentIds = getProgenitorIds(person)
             .filter((parentId) => visiblePersonIds.has(parentId))
             .sort((a, b) => a - b);
+        visibleProgenitorCountByPersonId[personId] = visibleParentIds.length;
 
         visibleParentIds.forEach((parentId) => {
             visibleChildrenByParent[parentId].push(personId);
@@ -452,6 +454,7 @@ export const buildFamilyGraph = ({
                 photo_url: person.photo_url,
                 generation: positionByPersonId[person.id]?.generation ?? 0,
                 width: positionByPersonId[person.id]?.width ?? getNodeWidth(person.id),
+                progenitorCount: visibleProgenitorCountByPersonId[person.id] || 0,
                 isFounder: founderIdSet.has(person.id),
                 isDisconnected: founderIds.length > 0
                     && !founderIdSet.has(person.id)

@@ -133,9 +133,10 @@ describe('buildFamilyGraph', () => {
         const mariaNode = graph.nodes.find((node) => node.id === '4');
         const perlaNode = graph.nodes.find((node) => node.id === '5');
         const victoriaNode = graph.nodes.find((node) => node.id === '6');
+        const getCenterX = (node) => node.position.x + node.data.width / 2;
 
-        expect(perlaNode.position.x).toBe(carlosNode.position.x);
-        expect(victoriaNode.position.x).toBe(mariaNode.position.x);
+        expect(getCenterX(perlaNode)).toBe(getCenterX(carlosNode));
+        expect(getCenterX(victoriaNode)).toBe(getCenterX(mariaNode));
     });
 
     it('adds founder-based generations to person nodes', () => {
