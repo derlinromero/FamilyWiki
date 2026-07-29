@@ -295,10 +295,12 @@ const FamilyTree = forwardRef(({
     showNodeActions = true,
     showControls = true,
     showMiniMap = true,
+    showFullscreenControl = false,
     className = 'h-full',
 }, ref) => {
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
+    const [isFullscreen, setIsFullscreen] = useState(false);
 
     const calculateTreeLayout = useCallback((treePersons) => (
         buildFamilyGraph({
@@ -357,6 +359,41 @@ const FamilyTree = forwardRef(({
         return () => observer.disconnect();
     }, [fitTree]);
 
+    useEffect(() => {
+        if (!showFullscreenControl || typeof document === 'undefined') {
+            return undefined;
+        }
+
+        const handleFullscreenChange = () => {
+            setIsFullscreen(document.fullscreenElement === wrapperRef.current);
+            window.requestAnimationFrame(() => fitTree(200));
+        };
+
+        document.addEventListener('fullscreenchange', handleFullscreenChange);
+
+        return () => {
+            document.removeEventListener('fullscreenchange', handleFullscreenChange);
+        };
+    }, [fitTree, showFullscreenControl]);
+
+    const handleToggleFullscreen = useCallback(async () => {
+        const wrapperElement = wrapperRef.current;
+        if (!wrapperElement || typeof document === 'undefined') return;
+
+        if (document.fullscreenElement === wrapperElement) {
+            await document.exitFullscreen();
+            return;
+        }
+
+        if (wrapperElement.requestFullscreen) {
+            await wrapperElement.requestFullscreen();
+        }
+    }, []);
+
+    const canUseFullscreen = typeof document !== 'undefined'
+        && typeof document.createElement === 'function'
+        && Boolean(document.createElement('div').requestFullscreen);
+
     useImperativeHandle(ref, () => ({
         async exportAsPdf(fileName = 'family-tree.pdf') {
             const personNodes = nodes.filter((node) => node.type === 'person');
@@ -406,7 +443,19 @@ const FamilyTree = forwardRef(({
     }), [nodes, reactFlowInstance]);
 
     return (
-        <div ref={wrapperRef} className={`w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 ${className}`}>
+        <div
+            ref={wrapperRef}
+            className={`relative w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 ${className} ${isFullscreen ? 'h-screen rounded-none border-0' : ''}`}
+        >
+            {showFullscreenControl && canUseFullscreen && (
+                <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    className="absolute right-3 top-3 z-10 rounded-md border border-stone-300 bg-white/95 px-3 py-2 text-sm font-medium text-stone-800 shadow-sm transition hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-500 focus:ring-offset-2"
+                >
+                    {isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+                </button>
+            )}
             <ReactFlow
                 nodes={nodes}
                 edges={edges}
