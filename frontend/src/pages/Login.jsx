@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from '../context/authContext';
+import useDocumentTitle from '../utils/useDocumentTitle';
 
 const Login = () => {
+    useDocumentTitle('Iniciar sesión | FamilyWiki');
+
     const [email, setEmail]  = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');

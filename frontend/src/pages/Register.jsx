@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/authContext';
+import useDocumentTitle from '../utils/useDocumentTitle';
 
 const Register = () => {
+    useDocumentTitle('Crear cuenta | FamilyWiki');
+
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
