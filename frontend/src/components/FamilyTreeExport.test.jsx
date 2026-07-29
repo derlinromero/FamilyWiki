@@ -37,7 +37,7 @@ vi.mock('@xyflow/react', async () => {
             Left: 'left',
             Right: 'right',
         },
-        ReactFlow: ({ children, onInit }) => {
+        ReactFlow: ({ children, nodes = [], nodeTypes = {}, onInit }) => {
             React.useEffect(() => {
                 onInit({
                     getNodesBounds: () => ({ width: 400, height: 300 }),
@@ -48,6 +48,14 @@ vi.mock('@xyflow/react', async () => {
             return (
                 <div>
                     <div className="react-flow__viewport" />
+                    {nodes.map((node) => {
+                        const NodeComponent = nodeTypes[node.type];
+                        return NodeComponent ? (
+                            <div key={node.id} data-testid={`flow-node-${node.id}`}>
+                                <NodeComponent data={node.data} />
+                            </div>
+                        ) : null;
+                    })}
                     {children}
                 </div>
             );
@@ -85,6 +93,9 @@ describe('FamilyTree PDF export', () => {
             expect.objectContaining({
                 backgroundColor: '#f9fafb',
                 pixelRatio: 2,
+                cacheBust: true,
+                includeQueryParams: true,
+                imagePlaceholder: expect.stringMatching(/^data:image\//),
             })
         );
         expect(pdfMocks.setFontSize).toHaveBeenCalledWith(expect.any(Number));
@@ -96,5 +107,26 @@ describe('FamilyTree PDF export', () => {
             { align: 'right' }
         );
         expect(pdfMocks.save).toHaveBeenCalledWith('tree.pdf');
+    });
+
+    it('loads person photos with anonymous CORS for canvas-safe exports', () => {
+        render(
+            <FamilyTree
+                persons={[
+                    {
+                        id: 1,
+                        name: 'Ana',
+                        gender: 'female',
+                        photo_url: 'https://media.example.test/trees/1/persons/1/photos/a.jpg',
+                        progenitor_ids: [],
+                    },
+                ]}
+                founderIds={[1]}
+            />
+        );
+
+        const photo = document.querySelector('img[alt="Foto de Ana"]');
+        expect(photo).toBeTruthy();
+        expect(photo.getAttribute('crossorigin')).toBe('anonymous');
     });
 });

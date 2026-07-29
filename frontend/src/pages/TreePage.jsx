@@ -18,7 +18,7 @@ import {
     updateTree,
     updatePerson,
 } from '../services/api';
-import FamilyTree from '../components/FamilyTree';
+import FamilyTree, { PDF_EXPORT_IMAGE_ERROR_MESSAGE } from '../components/FamilyTree';
 import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import PhotoUploader from '../components/PhotoUploader';
@@ -687,7 +687,7 @@ const TreePage = () => {
             setBranchActionSuccess('Exportación PDF lista.');
         } catch (error) {
             console.error('Error exporting tree as PDF:', error);
-            setBranchActionError(error.message || 'No se pudo exportar el árbol en PDF');
+            setBranchActionError(error.message || PDF_EXPORT_IMAGE_ERROR_MESSAGE);
         } finally {
             setExportingPdf(false);
         }

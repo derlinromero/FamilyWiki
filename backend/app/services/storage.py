@@ -115,6 +115,26 @@ def delete_photo_by_url(photo_url: str | None) -> None:
         return
 
 
+def copy_photo_to_person_url(photo_url: str | None, tree_id: int, person_id: int) -> str | None:
+    source_key = object_key_from_public_url(photo_url)
+    if not source_key:
+        return photo_url
+
+    destination_key = build_person_photo_key(tree_id, person_id)
+    if source_key == destination_key:
+        return photo_url
+
+    bucket_name = _require_env("R2_BUCKET_NAME")
+    _get_r2_client().copy_object(
+        Bucket=bucket_name,
+        CopySource={"Bucket": bucket_name, "Key": source_key},
+        Key=destination_key,
+        ContentType="image/jpeg",
+        MetadataDirective="REPLACE",
+    )
+    return build_public_photo_url(destination_key)
+
+
 def validate_committed_photo_url(photo_url: str) -> None:
     public_base_url = _require_env("R2_PUBLIC_BASE_URL").rstrip("/")
     parsed_url = urlparse(photo_url)

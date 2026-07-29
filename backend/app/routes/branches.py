@@ -28,6 +28,7 @@ from app.schemas.branch import (
 from app.schemas.photo import PhotoCommitRequest, PhotoResponse, PhotoUploadRequest, PhotoUploadResponse
 from app.services.storage import (
     build_branch_draft_photo_key,
+    copy_photo_to_person_url,
     create_presigned_photo_upload_url,
     delete_photo_by_url,
     validate_committed_photo_url,
@@ -349,7 +350,7 @@ def _validate_branch_publishable(branch_link: BranchLink, payload: BranchDraftPa
             status_code=status.HTTP_409_CONFLICT,
             detail="La persona raíz de esta rama ya no existe",
         )
-    _validate_branch_draft_payload(payload, root_person, validate_photo_urls=False)
+    _validate_branch_draft_payload(payload, root_person)
     for person in payload.persons:
         if person.gender is None:
             raise HTTPException(
@@ -716,10 +717,17 @@ def publish_branch(
             name=draft_person.name,
             gender=draft_person.gender,
             birth_date=draft_person.birth_date,
-            photo_url=draft_person.photo_url,
+            photo_url=None,
         )
         db.add(person)
         db.flush()
+        if draft_person.photo_url:
+            person.photo_url = copy_photo_to_person_url(
+                draft_person.photo_url,
+                branch_link.tree_id,
+                person.id,
+            )
+            draft_person.photo_url = person.photo_url
         published_persons_by_key[draft_person.local_key] = person
 
     for relationship in root_relationships:

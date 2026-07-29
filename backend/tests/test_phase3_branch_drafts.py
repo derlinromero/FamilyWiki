@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import sys
 
+from fastapi import HTTPException, status
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -306,17 +307,62 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(second_commit_response.json()["photo_url"], "https://media.example.test/branches/1/draft-persons/a/photos/b.jpg")
         delete_mock.assert_any_call("https://media.example.test/branches/1/draft-persons/a/photos/a.jpg")
 
-        publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+        with (
+            patch("app.routes.branches.validate_committed_photo_url"),
+            patch(
+                "app.routes.branches.copy_photo_to_person_url",
+                return_value="https://media.example.test/trees/1/persons/3/photos/final.jpg",
+            ) as copy_mock,
+        ):
+            publish_response = self.client.post(f"/branches/{branch['token']}/publish")
         self.assertEqual(publish_response.status_code, 200, publish_response.text)
+        copy_mock.assert_called_once_with(
+            "https://media.example.test/branches/1/draft-persons/a/photos/b.jpg",
+            1,
+            3,
+        )
         with self.SessionLocal() as db:
             published_person = db.query(Person).filter(Person.name == "Ana").one()
-            self.assertEqual(published_person.photo_url, "https://media.example.test/branches/1/draft-persons/a/photos/b.jpg")
+            branch_link = db.query(BranchLink).filter(BranchLink.id == branch["id"]).one()
+            draft_person = branch_link.draft_persons[0]
+            self.assertEqual(published_person.photo_url, "https://media.example.test/trees/1/persons/3/photos/final.jpg")
+            self.assertEqual(draft_person.photo_url, "https://media.example.test/trees/1/persons/3/photos/final.jpg")
 
         blocked_response = self.client.post(
             f"/branches/{branch['token']}/draft-persons/a/photo-upload",
             json={"content_type": "image/jpeg", "file_size": 500000},
         )
         self.assertEqual(blocked_response.status_code, 409, blocked_response.text)
+
+    def test_publish_branch_revalidates_photo_urls(self):
+        _, _, _, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {
+                    "local_key": "a",
+                    "name": "Ana",
+                    "gender": "female",
+                    "birth_date": "2010-01-01",
+                    "photo_url": "https://media.example.test/branches/1/draft-persons/a/photos/a.jpg",
+                },
+            ],
+            "relationships": [{"parent_key": None, "child_key": "a"}],
+        }
+        with patch("app.routes.branches.validate_committed_photo_url"):
+            save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+
+        with patch(
+            "app.routes.branches.validate_committed_photo_url",
+            side_effect=HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="La URL de foto no pertenece al storage configurado",
+            ),
+        ):
+            publish_response = self.client.post(f"/branches/{branch['token']}/publish")
+
+        self.assertEqual(publish_response.status_code, 422, publish_response.text)
+        self.assertIn("storage configurado", publish_response.json()["detail"])
 
     def test_publish_branch_creates_final_persons_and_relationships(self):
         tree, _, child, branch = self.create_branch_link()
