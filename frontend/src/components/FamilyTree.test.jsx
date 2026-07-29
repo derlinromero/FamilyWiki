@@ -1,6 +1,53 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildFamilyGraph } from './familyGraph';
+import { formatPersonMetadata, getGenerationStyles } from './FamilyTree';
+import {
+    MAX_CARD_WIDTH,
+    MIN_CARD_WIDTH,
+    buildFamilyGraph,
+    estimatePersonNodeWidth,
+} from './familyGraph';
+
+describe('formatPersonMetadata', () => {
+    it('shows the gender symbol after the compact birth date', () => {
+        expect(formatPersonMetadata({
+            birthDate: '1950-01-01',
+            genderIcon: '♀',
+        })).toBe('Nac. 01/01/1950 · ♀');
+    });
+
+    it('shows only the gender symbol when birth date is missing', () => {
+        expect(formatPersonMetadata({
+            birthDate: null,
+            genderIcon: '♂',
+        })).toBe('♂');
+    });
+});
+
+describe('getGenerationStyles', () => {
+    it('keeps founders amber and repeats the descendant palette', () => {
+        expect(getGenerationStyles(0, true).card).toContain('bg-amber-50');
+        expect(getGenerationStyles(1).card).toContain('bg-sky-50');
+        expect(getGenerationStyles(5).card).toContain('bg-orange-50');
+        expect(getGenerationStyles(8).card).toContain('bg-sky-50');
+        expect(getGenerationStyles(9).card).toContain('bg-emerald-50');
+    });
+});
+
+describe('estimatePersonNodeWidth', () => {
+    it('keeps short names at the minimum card width', () => {
+        expect(estimatePersonNodeWidth({ name: 'Ana' })).toBe(MIN_CARD_WIDTH);
+    });
+
+    it('grows medium names before forcing a line break', () => {
+        expect(estimatePersonNodeWidth({ name: 'Constancia' })).toBeGreaterThan(MIN_CARD_WIDTH);
+    });
+
+    it('allows long names to grow without passing the maximum card width', () => {
+        expect(estimatePersonNodeWidth({ name: 'Nombre bastante largo' })).toBeGreaterThan(MIN_CARD_WIDTH);
+        expect(estimatePersonNodeWidth({ name: 'A'.repeat(80) })).toBe(MAX_CARD_WIDTH);
+    });
+});
 
 describe('buildFamilyGraph', () => {
     it('creates one reusable union node for children with the same two progenitors', () => {
@@ -86,9 +133,26 @@ describe('buildFamilyGraph', () => {
         const mariaNode = graph.nodes.find((node) => node.id === '4');
         const perlaNode = graph.nodes.find((node) => node.id === '5');
         const victoriaNode = graph.nodes.find((node) => node.id === '6');
+        const getCenterX = (node) => node.position.x + node.data.width / 2;
 
-        expect(perlaNode.position.x).toBe(carlosNode.position.x);
-        expect(victoriaNode.position.x).toBe(mariaNode.position.x);
+        expect(getCenterX(perlaNode)).toBe(getCenterX(carlosNode));
+        expect(getCenterX(victoriaNode)).toBe(getCenterX(mariaNode));
+    });
+
+    it('adds founder-based generations to person nodes', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'Carlos', gender: 'male', progenitor_ids: [1, 2] },
+            { id: 4, name: 'Perla', gender: 'female', progenitor_ids: [3] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+
+        expect(graph.nodes.find((node) => node.id === '1').data.generation).toBe(0);
+        expect(graph.nodes.find((node) => node.id === '2').data.generation).toBe(0);
+        expect(graph.nodes.find((node) => node.id === '3').data.generation).toBe(1);
+        expect(graph.nodes.find((node) => node.id === '4').data.generation).toBe(2);
     });
 
     it('orders siblings from oldest to youngest and then by name', () => {
@@ -130,6 +194,26 @@ describe('buildFamilyGraph', () => {
         const horizontalDistance = Math.abs(carlosNode.position.x - carlos2Node.position.x);
 
         expect(horizontalDistance).toBeGreaterThanOrEqual(264);
+    });
+
+    it('spaces long-name siblings using their dynamic card widths', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'NombreDePersonaMuyLargoUno', gender: 'male', progenitor_ids: [1, 2] },
+            { id: 4, name: 'NombreDePersonaMuyLargoDos', gender: 'female', progenitor_ids: [1, 2] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+        const [firstChild, secondChild] = ['3', '4']
+            .map((id) => graph.nodes.find((node) => node.id === id))
+            .sort((first, second) => first.position.x - second.position.x);
+        const firstRightEdge = firstChild.position.x + firstChild.data.width;
+        const gap = secondChild.position.x - firstRightEdge;
+
+        expect(firstChild.data.width).toBeGreaterThan(MIN_CARD_WIDTH);
+        expect(secondChild.data.width).toBeGreaterThan(MIN_CARD_WIDTH);
+        expect(gap).toBeGreaterThanOrEqual(88);
     });
 
     it('hides an external progenitor and connects the child to the visible parent', () => {
