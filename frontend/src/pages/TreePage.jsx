@@ -25,6 +25,7 @@ import PhotoUploader from '../components/PhotoUploader';
 import ShareModal from '../components/ShareModal';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
 import { DEFAULT_TREE_THEME, TREE_THEMES, getTreeTheme } from '../utils/treeThemes';
+import useDocumentTitle from '../utils/useDocumentTitle';
 
 const emptyPersonForm = {
     name: '',
@@ -91,6 +92,8 @@ const TreePage = () => {
     const [childFormData, setChildFormData] = useState(emptyChildForm);
     const [errors, setErrors] = useState({});
     const [submitting, setSubmitting] = useState(false);
+
+    useDocumentTitle(tree?.name ? `${tree.name} | FamilyWiki` : 'FamilyWiki');
 
     const loadTreeData = useCallback(async () => {
         setLoading(true);

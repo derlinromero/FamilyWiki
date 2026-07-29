@@ -16,6 +16,7 @@ import {
 import { buildDraftFamilyTreePreview, buildDraftGraph } from './branchDraftPreview';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
 import { getInitials } from '../utils/photos';
+import useDocumentTitle from '../utils/useDocumentTitle';
 
 const AUTOSAVE_DELAY_MS = 1000;
 const ROOT_KEY = '__ROOT__';
@@ -356,6 +357,14 @@ const BranchPage = () => {
     }, [draft]);
 
     const isReadOnly = branch?.status === 'published' || branch?.status === 'locked';
+    useDocumentTitle(
+        branch?.root_person?.name
+            ? isReadOnly
+                ? 'Rama publicada | FamilyWiki'
+                : `Familia de ${branch.root_person.name} | FamilyWiki`
+            : 'FamilyWiki'
+    );
+
     const { personsByKey, childrenByParent, parentsByChild } = useMemo(() => buildDraftGraph(draft), [draft]);
     const previewGraph = useMemo(
         () => branch ? buildDraftFamilyTreePreview(branch.root_person, draft) : null,

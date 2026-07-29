@@ -8,6 +8,7 @@ import { CompactDescendantStats, DetailedDescendantStats } from '../components/D
 import { formatLongBirthDate } from '../utils/dates';
 import { getInitials } from '../utils/photos';
 import { getTreeTheme } from '../utils/treeThemes';
+import useDocumentTitle from '../utils/useDocumentTitle';
 
 const formatGender = (gender) => {
     if (gender === 'male') return 'Masculino';
@@ -195,6 +196,8 @@ const SharedTreePage = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const welcomeTransitionTimeoutRef = useRef(null);
+
+    useDocumentTitle(tree?.name ? `${tree.name} | FamilyWiki` : 'FamilyWiki');
 
     const loadSharedTree = useCallback(async () => {
         try {

@@ -3,8 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/authContext";
 import { getTrees, createTree, deleteTree } from '../services/api';
 import { getTreeTheme } from '../utils/treeThemes';
+import useDocumentTitle from '../utils/useDocumentTitle';
 
 const Dashboard = () => {
+    useDocumentTitle('Mis árboles | FamilyWiki');
+
     const [trees, setTrees] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showCreateModal, setShowCreateModal] = useState(false);
