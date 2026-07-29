@@ -1,6 +1,7 @@
 export const getProgenitorIds = (person) => person?.progenitor_ids || [];
 
-const CARD_WIDTH = 176;
+export const MIN_CARD_WIDTH = 176;
+export const MAX_CARD_WIDTH = 320;
 const CARD_GAP = 88;
 const FAMILY_GAP = 96;
 const COUPLE_GAP = 80;
@@ -12,6 +13,13 @@ const ACTION_HEIGHT = 34;
 const getUnionKey = (parentIds) => [...parentIds].sort((a, b) => a - b).join('-');
 
 const getFamilyKey = (parentIds) => getUnionKey(parentIds);
+
+export const estimatePersonNodeWidth = (person) => {
+    const nameLength = (person?.name || '').trim().length;
+    if (nameLength <= 7) return MIN_CARD_WIDTH;
+
+    return Math.min(MAX_CARD_WIDTH, MIN_CARD_WIDTH + ((nameLength - 7) * 10));
+};
 
 const estimatePersonNodeHeight = ({
     person,
@@ -167,6 +175,18 @@ export const buildFamilyGraph = ({
 
     const personWidthMemo = {};
     const familyWidthMemo = {};
+    const nodeWidthByPersonId = Object.fromEntries(
+        visiblePersonIdList.map((personId) => [
+            personId,
+            estimatePersonNodeWidth(visiblePeopleById[personId]),
+        ])
+    );
+
+    const getNodeWidth = (personId) => nodeWidthByPersonId[personId] || MIN_CARD_WIDTH;
+    const getNodeCenterX = (personId) => {
+        const position = positionByPersonId[personId];
+        return position ? position.x + (position.width || getNodeWidth(personId)) / 2 : 0;
+    };
 
     const getPersonChildFamilyKeys = (personId) => (
         hasFounderPair && founderIdSet.has(personId)
@@ -176,12 +196,13 @@ export const buildFamilyGraph = ({
 
     const getPersonSubtreeWidth = (personId, visited = new Set()) => {
         if (personWidthMemo[personId]) return personWidthMemo[personId];
-        if (visited.has(personId)) return CARD_WIDTH;
+        const nodeWidth = getNodeWidth(personId);
+        if (visited.has(personId)) return nodeWidth;
         visited.add(personId);
 
         const childFamilyKeys = getPersonChildFamilyKeys(personId);
         if (childFamilyKeys.length === 0) {
-            personWidthMemo[personId] = CARD_WIDTH;
+            personWidthMemo[personId] = nodeWidth;
             visited.delete(personId);
             return personWidthMemo[personId];
         }
@@ -190,7 +211,7 @@ export const buildFamilyGraph = ({
             total + getFamilySubtreeWidth(familyKey, visited) + (index > 0 ? FAMILY_GAP : 0)
         ), 0);
 
-        personWidthMemo[personId] = Math.max(CARD_WIDTH, childrenWidth);
+        personWidthMemo[personId] = Math.max(nodeWidth, childrenWidth);
         visited.delete(personId);
         return personWidthMemo[personId];
     };
@@ -198,16 +219,16 @@ export const buildFamilyGraph = ({
     const getFamilySubtreeWidth = (familyKey, visited = new Set()) => {
         if (familyWidthMemo[familyKey]) return familyWidthMemo[familyKey];
         const familyGroup = familyGroups[familyKey];
-        if (!familyGroup) return CARD_WIDTH;
+        if (!familyGroup) return MIN_CARD_WIDTH;
 
         const parentsWidth = familyGroup.parentIds.length === 2
-            ? (CARD_WIDTH * 2) + COUPLE_GAP
-            : CARD_WIDTH;
+            ? getNodeWidth(familyGroup.parentIds[0]) + getNodeWidth(familyGroup.parentIds[1]) + COUPLE_GAP
+            : getNodeWidth(familyGroup.parentIds[0]);
         const childrenWidth = familyGroup.childIds.reduce((total, childId, index) => (
             total + getPersonSubtreeWidth(childId, visited) + (index > 0 ? CARD_GAP : 0)
         ), 0);
 
-        familyWidthMemo[familyKey] = Math.max(parentsWidth, childrenWidth || CARD_WIDTH);
+        familyWidthMemo[familyKey] = Math.max(parentsWidth, childrenWidth || MIN_CARD_WIDTH);
         return familyWidthMemo[familyKey];
     };
 
@@ -236,11 +257,13 @@ export const buildFamilyGraph = ({
 
     const placePerson = (personId, centerX, generation) => {
         if (!visiblePeopleById[personId]) return;
+        const nodeWidth = getNodeWidth(personId);
         if (!positionedPeople.has(personId)) {
             positionByPersonId[personId] = {
-                x: centerX - CARD_WIDTH / 2,
+                x: centerX - nodeWidth / 2,
                 y: generation,
                 generation,
+                width: nodeWidth,
             };
             registerGenerationHeight(personId, generation);
             positionedPeople.add(personId);
@@ -276,16 +299,20 @@ export const buildFamilyGraph = ({
             const alreadyPositionedParentId = sortedParentIds.find((parentId) => positionedPeople.has(parentId));
             let firstParentId = sortedParentIds[0];
             let secondParentId = sortedParentIds[1];
-            let leftCenter = centerX - (CARD_WIDTH + COUPLE_GAP) / 2;
-            let rightCenter = centerX + (CARD_WIDTH + COUPLE_GAP) / 2;
+            let firstParentWidth = getNodeWidth(firstParentId);
+            let secondParentWidth = getNodeWidth(secondParentId);
+            let leftCenter = centerX - (secondParentWidth + COUPLE_GAP) / 2;
+            let rightCenter = centerX + (firstParentWidth + COUPLE_GAP) / 2;
             let unionCenterX = centerX;
 
             if (alreadyPositionedParentId) {
                 const otherParentId = sortedParentIds.find((parentId) => parentId !== alreadyPositionedParentId);
                 const anchorPosition = positionByPersonId[alreadyPositionedParentId];
-                const anchorCenter = anchorPosition.x + CARD_WIDTH / 2;
+                const anchorCenter = getNodeCenterX(alreadyPositionedParentId);
                 const direction = centerX < anchorCenter ? -1 : 1;
-                const otherCenter = anchorCenter + direction * (CARD_WIDTH + COUPLE_GAP);
+                const anchorWidth = anchorPosition.width || getNodeWidth(alreadyPositionedParentId);
+                const otherWidth = getNodeWidth(otherParentId);
+                const otherCenter = anchorCenter + direction * ((anchorWidth / 2) + COUPLE_GAP + (otherWidth / 2));
 
                 firstParentId = direction < 0 ? otherParentId : alreadyPositionedParentId;
                 secondParentId = direction < 0 ? alreadyPositionedParentId : otherParentId;
@@ -423,6 +450,8 @@ export const buildFamilyGraph = ({
                 gender: person.gender,
                 birth_date: person.birth_date,
                 photo_url: person.photo_url,
+                generation: positionByPersonId[person.id]?.generation ?? 0,
+                width: positionByPersonId[person.id]?.width ?? getNodeWidth(person.id),
                 isFounder: founderIdSet.has(person.id),
                 isDisconnected: founderIds.length > 0
                     && !founderIdSet.has(person.id)
@@ -465,8 +494,8 @@ export const buildFamilyGraph = ({
                 const parentPositions = parentIds.map((parentId) => positionByPersonId[parentId]).filter(Boolean);
                 const childPosition = positionByPersonId[childIds[0]];
                 const averageParentX = parentPositions.length > 0
-                    ? parentPositions.reduce((sum, position) => sum + position.x + CARD_WIDTH / 2, 0) / parentPositions.length
-                    : childPosition.x + CARD_WIDTH / 2;
+                    ? parentIds.reduce((sum, parentId) => sum + getNodeCenterX(parentId), 0) / parentPositions.length
+                    : childPosition.x + (childPosition.width || MIN_CARD_WIDTH) / 2;
                 const unionCenter = unionCenterByKey[unionKey] || {
                     x: averageParentX,
                     y: childPosition.y - 78,
@@ -484,7 +513,7 @@ export const buildFamilyGraph = ({
 
                 parentIds.forEach((parentId) => {
                     const parentPosition = positionByPersonId[parentId];
-                    const parentCenterX = parentPosition ? parentPosition.x + CARD_WIDTH / 2 : unionCenter.x;
+                    const parentCenterX = parentPosition ? getNodeCenterX(parentId) : unionCenter.x;
                     const sourceHandle = parentCenterX < unionCenter.x ? 'spouse-right' : 'spouse-left';
 
                     edges.push({

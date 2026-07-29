@@ -30,26 +30,68 @@ const getGenderStyles = (gender) => {
     switch (gender) {
         case 'male':
             return {
-                card: 'bg-blue-50 border-blue-400',
-                header: 'bg-blue-100',
-                minimap: '#93c5fd',
                 icon: '♂',
             };
         case 'female':
             return {
-                card: 'bg-pink-50 border-pink-400',
-                header: 'bg-pink-100',
-                minimap: '#fbcfe8',
                 icon: '♀',
             };
         default:
             return {
-                card: 'bg-gray-50 border-gray-400',
-                header: 'bg-gray-100',
-                minimap: '#d1d5db',
                 icon: '?',
             };
     }
+};
+
+const generationPalette = [
+    {
+        card: 'bg-sky-50 border-sky-300',
+        header: 'bg-sky-100',
+        minimap: '#bae6fd',
+    },
+    {
+        card: 'bg-emerald-50 border-emerald-300',
+        header: 'bg-emerald-100',
+        minimap: '#a7f3d0',
+    },
+    {
+        card: 'bg-violet-50 border-violet-300',
+        header: 'bg-violet-100',
+        minimap: '#ddd6fe',
+    },
+    {
+        card: 'bg-rose-50 border-rose-300',
+        header: 'bg-rose-100',
+        minimap: '#fecdd3',
+    },
+    {
+        card: 'bg-orange-50 border-orange-300',
+        header: 'bg-orange-100',
+        minimap: '#fed7aa',
+    },
+    {
+        card: 'bg-slate-50 border-slate-300',
+        header: 'bg-slate-100',
+        minimap: '#cbd5e1',
+    },
+    {
+        card: 'bg-indigo-50 border-indigo-300',
+        header: 'bg-indigo-100',
+        minimap: '#c7d2fe',
+    },
+];
+
+export const getGenerationStyles = (generation = 0, isFounder = false) => {
+    if (isFounder || generation === 0) {
+        return {
+            card: 'border-amber-400 ring-2 ring-amber-300 bg-amber-50',
+            header: 'bg-amber-100',
+            minimap: '#fcd34d',
+        };
+    }
+
+    const paletteIndex = (Math.max(generation, 1) - 1) % generationPalette.length;
+    return generationPalette[paletteIndex];
 };
 
 export const formatPersonMetadata = ({ birthDate, genderIcon }) => {
@@ -67,10 +109,11 @@ export const formatPersonMetadata = ({ birthDate, genderIcon }) => {
 };
 
 const PersonNode = ({ data }) => {
-    const styles = getGenderStyles(data.gender);
+    const genderStyles = getGenderStyles(data.gender);
+    const generationStyles = getGenerationStyles(data.generation, data.isFounder);
     const metadata = formatPersonMetadata({
         birthDate: data.birth_date,
-        genderIcon: styles.icon,
+        genderIcon: genderStyles.icon,
     });
     const hiddenHandleStyle = {
         width: 0,
@@ -84,7 +127,8 @@ const PersonNode = ({ data }) => {
 
     return (
         <div
-            className={`w-44 rounded-lg shadow-lg border-2 cursor-pointer transition-all hover:shadow-xl ${data.isFounder ? 'border-amber-400 ring-2 ring-amber-300 bg-amber-50' : styles.card}`}
+            className={`min-w-44 rounded-lg shadow-lg border-2 cursor-pointer transition-all hover:shadow-xl ${generationStyles.card}`}
+            style={{ width: data.width }}
             onClick={data.onClick}
         >
             <Handle
@@ -112,7 +156,7 @@ const PersonNode = ({ data }) => {
                 style={hiddenHandleStyle}
             />
 
-            <div className={`${data.isFounder ? 'bg-amber-100' : styles.header} rounded-t-md px-3 py-2`}>
+            <div className={`${generationStyles.header} rounded-t-md px-3 py-2`}>
                 <div className="flex items-center gap-2">
                     <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-white bg-white">
                         {data.photo_url ? (
@@ -123,11 +167,17 @@ const PersonNode = ({ data }) => {
                             />
                         ) : (
                             <div className="flex h-full w-full items-center justify-center bg-white/70 text-base font-semibold text-gray-700">
-                                {getInitials(data.label) || styles.icon}
+                                {getInitials(data.label) || genderStyles.icon}
                             </div>
                         )}
                     </div>
-                    <span className="font-bold text-sm text-gray-900 break-words">{data.label}</span>
+                    <span
+                        className="font-bold text-sm text-gray-900 break-words"
+                        style={{ overflowWrap: 'anywhere' }}
+                        title={data.label}
+                    >
+                        {data.label}
+                    </span>
                 </div>
             </div>
 
@@ -393,7 +443,7 @@ const FamilyTree = forwardRef(({
                         nodeColor={(node) => (
                             node.type === 'union'
                                 ? '#64748b'
-                                : getGenderStyles(node.data.gender).minimap
+                                : getGenerationStyles(node.data.generation, node.data.isFounder).minimap
                         )}
                         maskColor="rgba(0, 0, 0, 0.1)"
                         className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
