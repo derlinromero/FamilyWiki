@@ -7,9 +7,9 @@ import {
     useRef,
     useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
     Background,
-    BaseEdge,
     Controls,
     Handle,
     MiniMap,
@@ -26,6 +26,11 @@ import { buildFamilyGraph } from './familyGraph';
 import { formatPersonMetadata, getGenerationStyles } from './familyTreeDisplay';
 import { PUBLIC_ATTRIBUTION_TEXT } from './PublicAttribution';
 import { getInitials } from '../utils/photos';
+
+const EXPORT_IMAGE_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+const EXPORT_EDGE_STROKE = '#d1d5db';
+const EXPORT_EDGE_STROKE_WIDTH = 2;
+export const PDF_EXPORT_IMAGE_ERROR_MESSAGE = 'No se pudo exportar el PDF porque una o más fotos no pudieron prepararse para la exportación.';
 
 const getGenderStyles = (gender) => {
     switch (gender) {
@@ -97,6 +102,7 @@ const PersonNode = ({ data }) => {
                     <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-white bg-white">
                         {data.photo_url ? (
                             <img
+                                crossOrigin="anonymous"
                                 src={data.photo_url}
                                 alt={`Foto de ${data.label}`}
                                 className="h-full w-full object-cover"
@@ -200,15 +206,16 @@ const GenealogyEdge = ({ id, sourceX, sourceY, targetX, targetY, data = {}, styl
     }
 
     return (
-        <BaseEdge
+        <path
             id={id}
-            path={edgePath}
-            style={{
-                stroke: '#64748b',
-                strokeWidth: 2,
-                fill: 'none',
-                ...style,
-            }}
+            d={edgePath}
+            fill="none"
+            stroke={style.stroke || '#64748b'}
+            strokeWidth={style.strokeWidth || 2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+            className="react-flow__edge-path"
         />
     );
 };
@@ -220,6 +227,104 @@ const nodeTypes = {
 
 const edgeTypes = {
     genealogy: GenealogyEdge,
+};
+
+const getEscapedNodeSelector = (nodeId) => {
+    const escapedNodeId = typeof CSS !== 'undefined' && CSS.escape
+        ? CSS.escape(nodeId)
+        : nodeId.replace(/"/g, '\\"');
+    return `.react-flow__node[data-id="${escapedNodeId}"]`;
+};
+
+const getNodeBox = (viewportElement, node) => {
+    const nodeElement = viewportElement.querySelector(getEscapedNodeSelector(node.id));
+    const width = nodeElement?.offsetWidth || node.data?.width || 1;
+    const height = nodeElement?.offsetHeight || 1;
+    return {
+        x: node.position.x,
+        y: node.position.y,
+        width,
+        height,
+        centerX: node.position.x + width / 2,
+        centerY: node.position.y + height / 2,
+    };
+};
+
+const getExportEdgePoint = (box, handle, fallbackRole) => {
+    if (fallbackRole === 'union') {
+        return { x: box.x, y: box.y };
+    }
+    if (handle === 'parents') return { x: box.centerX, y: box.y };
+    if (handle === 'children') return { x: box.centerX, y: box.y + box.height };
+    if (handle === 'spouse-left') return { x: box.x, y: box.centerY };
+    if (handle === 'spouse-right') return { x: box.x + box.width, y: box.centerY };
+    return { x: box.centerX, y: box.centerY };
+};
+
+const buildExportEdgePath = (edge, sourcePoint, targetPoint) => {
+    if (edge.data?.role === 'partner') {
+        return [
+            `M ${sourcePoint.x} ${sourcePoint.y}`,
+            `H ${targetPoint.x}`,
+            `V ${targetPoint.y}`,
+        ].join(' ');
+    }
+
+    const verticalGap = Math.max(targetPoint.y - sourcePoint.y, 0);
+    const preferredMidY = sourcePoint.y + Math.max(44, Math.min(verticalGap / 2, 96));
+    const targetClearance = 18;
+    const midY = verticalGap > targetClearance
+        ? Math.min(preferredMidY, targetPoint.y - targetClearance)
+        : sourcePoint.y + verticalGap / 2;
+
+    return [
+        `M ${sourcePoint.x} ${sourcePoint.y}`,
+        `V ${midY}`,
+        `H ${targetPoint.x}`,
+        `V ${targetPoint.y}`,
+    ].join(' ');
+};
+
+const createExportEdgesLayer = (viewportElement, exportNodes, exportEdges) => {
+    const nodesById = Object.fromEntries(exportNodes.map((node) => [node.id, node]));
+    const boxesById = Object.fromEntries(
+        exportNodes.map((node) => [node.id, getNodeBox(viewportElement, node)])
+    );
+    const svgNamespace = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNamespace, 'svg');
+    svg.setAttribute('class', 'family-tree-export-edges');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('width', '1');
+    svg.setAttribute('height', '1');
+    svg.style.position = 'absolute';
+    svg.style.left = '0';
+    svg.style.top = '0';
+    svg.style.overflow = 'visible';
+    svg.style.pointerEvents = 'none';
+    svg.style.zIndex = '0';
+
+    exportEdges.forEach((edge) => {
+        const sourceNode = nodesById[edge.source];
+        const targetNode = nodesById[edge.target];
+        const sourceBox = boxesById[edge.source];
+        const targetBox = boxesById[edge.target];
+        if (!sourceNode || !targetNode || !sourceBox || !targetBox) return;
+
+        const sourcePoint = getExportEdgePoint(sourceBox, edge.sourceHandle, sourceNode.type);
+        const targetPoint = getExportEdgePoint(targetBox, edge.targetHandle, targetNode.type);
+        const path = document.createElementNS(svgNamespace, 'path');
+        path.setAttribute('d', buildExportEdgePath(edge, sourcePoint, targetPoint));
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', EXPORT_EDGE_STROKE);
+        path.setAttribute('stroke-width', EXPORT_EDGE_STROKE_WIDTH.toString());
+        path.setAttribute('stroke-linecap', 'round');
+        path.setAttribute('stroke-linejoin', 'round');
+        path.setAttribute('vector-effect', 'non-scaling-stroke');
+        svg.appendChild(path);
+    });
+
+    viewportElement.insertBefore(svg, viewportElement.firstChild);
+    return svg;
 };
 
 const FamilyTree = forwardRef(({
@@ -238,6 +343,7 @@ const FamilyTree = forwardRef(({
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
 
     const calculateTreeLayout = useCallback((treePersons) => (
         buildFamilyGraph({
@@ -283,6 +389,22 @@ const FamilyTree = forwardRef(({
     }, [reactFlowInstance, nodes.length]);
 
     useEffect(() => fitTree(), [fitTree, viewportKey, edges.length]);
+
+    const exportNodes = useMemo(() => (
+        isExporting
+            ? nodes.map((node) => (
+                node.type === 'person'
+                    ? {
+                        ...node,
+                        data: {
+                            ...node.data,
+                            onAddChild: null,
+                        },
+                    }
+                    : node
+            ))
+            : nodes
+    ), [isExporting, nodes]);
 
     useEffect(() => {
         if (!wrapperRef.current || typeof ResizeObserver === 'undefined') {
@@ -354,18 +476,38 @@ const FamilyTree = forwardRef(({
             const height = Math.max(Math.ceil(bounds.height + padding * 2), 800);
             const viewport = getViewportForBounds(bounds, width, height, 0.1, 1, 0.1);
 
-            const dataUrl = await toPng(viewportElement, {
-                backgroundColor: '#f9fafb',
-                width,
-                height,
-                pixelRatio: 2,
-                style: {
-                    width: `${width}px`,
-                    height: `${height}px`,
-                    transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
-                    transformOrigin: '0 0',
-                },
-            });
+            let dataUrl;
+            let exportEdgesLayer = null;
+            try {
+                flushSync(() => {
+                    setIsExporting(true);
+                });
+                await new Promise((resolve) => window.requestAnimationFrame(resolve));
+                exportEdgesLayer = createExportEdgesLayer(viewportElement, exportNodes, edges);
+
+                dataUrl = await toPng(viewportElement, {
+                    backgroundColor: '#f9fafb',
+                    width,
+                    height,
+                    pixelRatio: 2,
+                    cacheBust: true,
+                    includeQueryParams: true,
+                    imagePlaceholder: EXPORT_IMAGE_PLACEHOLDER,
+                    style: {
+                        width: `${width}px`,
+                        height: `${height}px`,
+                        transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+                        transformOrigin: '0 0',
+                    },
+                });
+            } catch (error) {
+                throw new Error(PDF_EXPORT_IMAGE_ERROR_MESSAGE, { cause: error });
+            } finally {
+                exportEdgesLayer?.remove();
+                flushSync(() => {
+                    setIsExporting(false);
+                });
+            }
 
             const orientation = width >= height ? 'landscape' : 'portrait';
             const pdf = new jsPDF({
@@ -376,13 +518,13 @@ const FamilyTree = forwardRef(({
             });
 
             pdf.addImage(dataUrl, 'PNG', 0, 0, width, height, undefined, 'FAST');
-            const attributionFontSize = Math.max(28, Math.min(48, Math.round(width / 120)));
+            const attributionFontSize = Math.max(42, Math.min(72, Math.round(width / 90)));
             pdf.setTextColor(71, 85, 105);
             pdf.setFontSize(attributionFontSize);
-            pdf.text(PUBLIC_ATTRIBUTION_TEXT, width - 64, 56, { align: 'right' });
+            pdf.text(PUBLIC_ATTRIBUTION_TEXT, width - 72, 80, { align: 'right' });
             pdf.save(fileName);
         },
-    }), [nodes, reactFlowInstance]);
+    }), [edges, exportNodes, nodes, reactFlowInstance]);
 
     return (
         <div
@@ -404,7 +546,7 @@ const FamilyTree = forwardRef(({
                 </div>
             )}
             <ReactFlow
-                nodes={nodes}
+                nodes={exportNodes}
                 edges={edges}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
@@ -428,13 +570,13 @@ const FamilyTree = forwardRef(({
                 attributionPosition="bottom-left"
             >
                 <Background color="#e5e7eb" gap={16} />
-                {showControls && (
+                {showControls && !isExporting && (
                     <Controls
                         showInteractive={false}
                         className="bg-white border-2 border-gray-300 rounded-lg shadow-lg"
                     />
                 )}
-                {showMiniMap && (
+                {showMiniMap && !isExporting && (
                     <MiniMap
                         nodeColor={(node) => (
                             node.type === 'union'
