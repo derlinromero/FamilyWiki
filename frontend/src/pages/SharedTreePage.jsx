@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from 'react-router-dom';
 import { getSharedTree } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
+import PublicAttribution from '../components/PublicAttribution';
 import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import { formatLongBirthDate } from '../utils/dates';
@@ -178,6 +179,7 @@ const SharedTreeWelcome = ({
                         </aside>
                     )}
                 </div>
+                <PublicAttribution variant="floating" className="sm:right-8 sm:bottom-8" />
             </section>
         </main>
     );
@@ -245,6 +247,16 @@ const SharedTreePage = () => {
             onClose={() => setSelectedPerson(null)}
         />
     );
+    const fullscreenOverlay = (
+        <>
+            <PublicAttribution variant="overlay" />
+            {selectedPersonPanel && (
+                <div className="pointer-events-auto absolute inset-y-0 right-0 z-40 flex max-w-full">
+                    {selectedPersonPanel}
+                </div>
+            )}
+        </>
+    );
     const handleEnterTree = () => {
         setIsLeavingWelcome(true);
         if (welcomeTransitionTimeoutRef.current) {
@@ -307,9 +319,7 @@ const SharedTreePage = () => {
                             </div>
                         </div>
                         <div className="flex items-center justify-center gap-3 sm:justify-end">
-                            <div className="bg-yellow-100 border border-yellow-300 text-yellow-800 px-4 py-2 rounded-lg text-sm font-medium">
-                                👁️ Solo Lectura
-                            </div>
+                            <PublicAttribution />
                         </div>
                     </div>
                 </div>
@@ -344,7 +354,7 @@ const SharedTreePage = () => {
                                 onPersonClick={setSelectedPerson}
                                 readOnly={true}
                                 showFullscreenControl
-                                fullscreenOverlay={selectedPersonPanel}
+                                fullscreenOverlay={fullscreenOverlay}
                             />
                         </TreeCanvasFrame>
                     </>

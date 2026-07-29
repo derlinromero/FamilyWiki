@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SharedTreePage from './SharedTreePage';
+import { PUBLIC_ATTRIBUTION_TEXT } from '../components/PublicAttribution';
 
 const apiMocks = vi.hoisted(() => ({
     getSharedTree: vi.fn(),
@@ -70,6 +71,7 @@ describe('SharedTreePage', () => {
         expect(screen.getByText('Un recorrido por nuestras raíces, recuerdos y generaciones.')).toBeInTheDocument();
         expect(screen.getByText('Núcleo fundador')).toBeInTheDocument();
         expect(screen.getByText('Ana y Luis')).toBeInTheDocument();
+        expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
         expect(screen.queryByTestId('shared-family-tree')).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Conocer la familia' }));
@@ -81,6 +83,8 @@ describe('SharedTreePage', () => {
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');
         expect(screen.getByRole('navigation')).toHaveClass('border-rose-400');
+        expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
+        expect(screen.queryByText('👁️ Solo Lectura')).not.toBeInTheDocument();
         expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();
         expect(screen.getByText('3 descendientes')).toBeInTheDocument();
         expect(screen.getByText('1 hijo')).toBeInTheDocument();
