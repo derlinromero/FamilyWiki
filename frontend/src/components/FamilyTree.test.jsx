@@ -28,8 +28,10 @@ describe('getGenerationStyles', () => {
     it('keeps founders amber and repeats the descendant palette', () => {
         expect(getGenerationStyles(0, true).card).toContain('bg-amber-50');
         expect(getGenerationStyles(1).card).toContain('bg-sky-50');
+        expect(getGenerationStyles(1).chip).toContain('bg-sky-50');
         expect(getGenerationStyles(5).card).toContain('bg-orange-50');
         expect(getGenerationStyles(8).card).toContain('bg-sky-50');
+        expect(getGenerationStyles(8).chip).toContain('bg-sky-50');
         expect(getGenerationStyles(9).card).toContain('bg-emerald-50');
     });
 });

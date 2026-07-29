@@ -231,6 +231,7 @@ const FamilyTree = forwardRef(({
     showControls = true,
     showMiniMap = true,
     showFullscreenControl = false,
+    fullscreenOverlay = null,
     className = 'h-full',
 }, ref) => {
     const wrapperRef = useRef(null);
@@ -390,6 +391,11 @@ const FamilyTree = forwardRef(({
                 >
                     {isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
                 </button>
+            )}
+            {isFullscreen && fullscreenOverlay && (
+                <div className="absolute inset-y-0 right-0 z-20 flex max-w-full">
+                    {fullscreenOverlay}
+                </div>
             )}
             <ReactFlow
                 nodes={nodes}

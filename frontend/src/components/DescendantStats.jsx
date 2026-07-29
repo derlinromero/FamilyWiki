@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import {
     formatCompactGenerationSummary,
     formatDescendantTotal,
@@ -5,26 +6,76 @@ import {
     getDescendantGenerationItems,
     hasDescendantStats,
 } from '../utils/descendantStats';
+import { getGenerationStyles } from './familyTreeDisplay';
 
-export const CompactDescendantStats = ({ statsSource }) => {
+const DescendantGenerationChips = ({ items, className = '', itemClassName = '', ...props }) => (
+    <div className={`flex flex-wrap justify-center gap-2 ${className}`} {...props}>
+        {items.map((item) => (
+            <span
+                key={item.generation}
+                className={`rounded-full border px-3 py-1 font-medium ${getGenerationStyles(item.generation).chip} ${itemClassName}`}
+            >
+                {formatGenerationCount(item)}
+            </span>
+        ))}
+    </div>
+);
+
+export const CompactDescendantStats = ({ statsSource, size = 'default' }) => {
+    const [showExtraGenerations, setShowExtraGenerations] = useState(false);
+    const extraGenerationsId = useId();
+
     if (!hasDescendantStats(statsSource)) return null;
 
+    const totalClassName = size === 'large'
+        ? 'text-3xl font-bold text-gray-800'
+        : 'text-2xl font-bold text-gray-800';
+    const visibleChipClassName = size === 'large' ? 'text-base sm:text-lg' : 'text-sm';
+    const extraChipClassName = size === 'large' ? 'text-sm sm:text-base' : 'text-xs';
+
     if (!statsSource.descendants_total) {
-        return <p className="text-sm text-gray-500">Sin descendientes registrados</p>;
+        return (
+            <p className={size === 'large' ? 'text-base text-gray-500' : 'text-sm text-gray-500'}>
+                Sin descendientes registrados
+            </p>
+        );
     }
 
     const summary = formatCompactGenerationSummary(statsSource);
+    const extraGenerationCount = summary.extraItems.length;
 
     return (
-        <div className="space-y-1">
-            <p className="text-2xl font-bold text-gray-800">
+        <div className="space-y-3">
+            <p className={totalClassName}>
                 {formatDescendantTotal(statsSource.descendants_total)}
             </p>
-            {summary.visibleText && (
-                <p className="text-sm text-gray-600">{summary.visibleText}</p>
+            {summary.visibleItems.length > 0 && (
+                <DescendantGenerationChips
+                    items={summary.visibleItems}
+                    itemClassName={visibleChipClassName}
+                />
             )}
-            {summary.hiddenText && (
-                <p className="text-xs font-medium text-gray-500">{summary.hiddenText}</p>
+            {extraGenerationCount > 0 && (
+                <div className={`space-y-2 ${showExtraGenerations ? 'pt-2' : ''}`}>
+                    {showExtraGenerations && (
+                        <DescendantGenerationChips
+                            id={extraGenerationsId}
+                            items={summary.extraItems}
+                            itemClassName={extraChipClassName}
+                        />
+                    )}
+                    <button
+                        type="button"
+                        aria-expanded={showExtraGenerations}
+                        aria-controls={extraGenerationsId}
+                        onClick={() => setShowExtraGenerations((isShown) => !isShown)}
+                        className="cursor-pointer rounded-md px-3 py-1.5 text-sm font-semibold text-violet-700 transition-colors hover:bg-violet-50 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
+                    >
+                        {showExtraGenerations
+                            ? 'Ocultar generaciones'
+                            : `Ver ${extraGenerationCount} ${extraGenerationCount === 1 ? 'generación más' : 'generaciones más'}`}
+                    </button>
+                </div>
             )}
         </div>
     );
@@ -51,7 +102,7 @@ export const DetailedDescendantStats = ({ statsSource, title = 'Descendencia' })
                 {getDescendantGenerationItems(statsSource).map((item) => (
                     <div
                         key={item.generation}
-                        className="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
+                        className="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 text-lg"
                     >
                         <span className="text-gray-700">{formatGenerationCount(item)}</span>
                     </div>
