@@ -6,6 +6,7 @@ import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import { CompactDescendantStats, DetailedDescendantStats } from '../components/DescendantStats';
 import { formatLongBirthDate } from '../utils/dates';
 import { getInitials } from '../utils/photos';
+import { getTreeTheme } from '../utils/treeThemes';
 
 const formatGender = (gender) => {
     if (gender === 'male') return 'Masculino';
@@ -77,11 +78,11 @@ const SelectedPersonPanel = ({
     </>
 );
 
-const FounderPortrait = ({ person }) => {
+const FounderPortrait = ({ person, theme }) => {
     if (!person.photo_url) return null;
 
     return (
-        <div className="h-36 w-36 overflow-hidden rounded-full border-4 border-white bg-white shadow-xl shadow-amber-950/10">
+        <div className={`h-36 w-36 overflow-hidden rounded-full border-4 border-white bg-white shadow-xl ${theme.welcome.founderPhotoShadow}`}>
             <img
                 src={person.photo_url}
                 alt={`Foto de ${person.name}`}
@@ -101,9 +102,9 @@ const formatFounderNames = (founderPeople) => {
     return `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
 };
 
-const FounderNamePlate = ({ founderNames, hasFounderPhoto }) => (
+const FounderNamePlate = ({ founderNames, hasFounderPhoto, theme }) => (
     <div
-        className={`${hasFounderPhoto ? 'mt-7 border-t border-stone-200 pt-6' : 'mt-8 rounded-lg border border-amber-200 bg-amber-50/70 px-10 py-8 shadow-inner shadow-white/70'}`}
+        className={`${hasFounderPhoto ? 'mt-7 border-t border-stone-200 pt-6' : `mt-8 rounded-lg border px-10 py-8 shadow-inner shadow-white/70 ${theme.welcome.namePlate}`}`}
     >
         <p className={`${hasFounderPhoto ? 'text-3xl' : 'text-4xl'} font-bold leading-tight text-stone-950`}>
             {founderNames}
@@ -120,6 +121,7 @@ const formatWelcomeTreeName = (treeName) => (
 const SharedTreeWelcome = ({
     treeName,
     founderPeople,
+    theme,
     isLeaving,
     onEnter,
 }) => {
@@ -131,13 +133,13 @@ const SharedTreeWelcome = ({
 
     return (
         <main
-            className={`min-h-screen overflow-hidden bg-[#fbf7f0] transition-opacity duration-500 ease-out motion-reduce:transition-none ${isLeaving ? 'opacity-0' : 'opacity-100'}`}
+            className={`min-h-screen overflow-hidden transition-opacity duration-500 ease-out motion-reduce:transition-none ${theme.welcome.page} ${isLeaving ? 'opacity-0' : 'opacity-100'}`}
         >
             <section className="relative flex min-h-screen items-center justify-center px-8 py-16">
-                <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-white to-transparent" aria-hidden="true" />
-                <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-amber-100/50 to-transparent" aria-hidden="true" />
-                <div className="absolute inset-y-12 left-0 w-px bg-gradient-to-b from-transparent via-amber-300/60 to-transparent" aria-hidden="true" />
-                <div className="absolute inset-y-12 right-0 w-px bg-gradient-to-b from-transparent via-stone-300/70 to-transparent" aria-hidden="true" />
+                <div className="absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-white/60 to-transparent" aria-hidden="true" />
+                <div className={`absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t to-transparent ${theme.welcome.bottomGlow}`} aria-hidden="true" />
+                <div className={`absolute inset-y-12 left-0 w-px bg-gradient-to-b from-transparent to-transparent ${theme.welcome.leftLine}`} aria-hidden="true" />
+                <div className={`absolute inset-y-12 right-0 w-px bg-gradient-to-b from-transparent to-transparent ${theme.welcome.rightLine}`} aria-hidden="true" />
 
                 <div className={`relative mx-auto grid w-full max-w-6xl items-center gap-12 transition-all duration-500 ease-out motion-reduce:transition-none lg:grid-cols-[1.1fr_0.9fr] ${isLeaving ? 'translate-y-3' : 'translate-y-0'}`}>
                     <div className="max-w-3xl">
@@ -150,27 +152,28 @@ const SharedTreeWelcome = ({
                         <button
                             type="button"
                             onClick={onEnter}
-                            className="mt-10 cursor-pointer rounded-full bg-stone-950 px-8 py-4 text-base font-semibold text-white shadow-xl shadow-stone-950/15 transition-colors duration-200 hover:bg-amber-800 focus:outline-none focus:ring-2 focus:ring-amber-700 focus:ring-offset-4 focus:ring-offset-[#fbf7f0]"
+                            className={`mt-10 cursor-pointer rounded-full bg-stone-950 px-8 py-4 text-base font-semibold text-white shadow-xl shadow-stone-950/15 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-4 ${theme.welcome.buttonHover} ${theme.welcome.focus}`}
                         >
                             Conocer la familia
                         </button>
                     </div>
 
                     {hasFounders && (
-                        <aside className="justify-self-center rounded-lg border border-white/80 bg-white/75 p-12 text-center shadow-2xl shadow-amber-950/10 backdrop-blur">
+                        <aside className={`justify-self-center rounded-lg border p-12 text-center shadow-2xl backdrop-blur ${theme.welcome.founderCard}`}>
                             <p className="text-sm font-semibold uppercase tracking-[0.22em] text-stone-500">
                                 {founderLabel}
                             </p>
                             {hasFounderPhoto && (
                                 <div className="mt-8 flex items-start justify-center gap-10">
                                     {founderPeople.map((person) => (
-                                        <FounderPortrait key={person.id} person={person} />
+                                        <FounderPortrait key={person.id} person={person} theme={theme} />
                                     ))}
                                 </div>
                             )}
                             <FounderNamePlate
                                 founderNames={founderNames}
                                 hasFounderPhoto={hasFounderPhoto}
+                                theme={theme}
                             />
                         </aside>
                     )}
@@ -231,6 +234,7 @@ const SharedTreePage = () => {
         .map((founderId) => personsById[founderId])
         .filter(Boolean);
     const selectedPersonDetails = selectedPerson ? personsById[selectedPerson.id] || selectedPerson : null;
+    const theme = getTreeTheme(tree?.public_theme);
     const selectedStatsTitle = selectedPersonDetails && founderIds.includes(selectedPersonDetails.id) && founderIds.length === 2
         ? 'Descendencia del núcleo fundador'
         : 'Descendencia';
@@ -281,6 +285,7 @@ const SharedTreePage = () => {
             <SharedTreeWelcome
                 treeName={tree?.name}
                 founderPeople={founderPeople}
+                theme={theme}
                 isLeaving={isLeavingWelcome}
                 onEnter={handleEnterTree}
             />
@@ -289,7 +294,7 @@ const SharedTreePage = () => {
 
     return (
         <div className="min-h-screen bg-gray-50">
-            <nav className="bg-white shadow-sm border-b-4 border-violet-400">
+            <nav className={`bg-white shadow-sm border-b-4 ${theme.public.navBorder}`}>
                 <div className="max-w-7xl mx-auto px-4 py-4">
                     <div className="grid items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
                         <div className="hidden sm:block" aria-hidden="true" />
@@ -321,11 +326,11 @@ const SharedTreePage = () => {
                 ) : (
                     <>
                         {founderIds.length > 0 && (
-                            <section className="bg-white rounded-lg shadow p-4 text-center">
-                                <p className="text-base text-gray-500">
+                            <section className={`rounded-lg border bg-white p-4 text-center shadow ${theme.public.statCard}`}>
+                                <p className={`text-base ${theme.public.statLabel}`}>
                                     {founderIds.length === 1 ? 'Descendencia del fundador' : 'Descendencia del núcleo fundador'}
                                 </p>
-                                <CompactDescendantStats statsSource={tree} size="large" />
+                                <CompactDescendantStats statsSource={tree} size="large" themeId={theme.id} />
                             </section>
                         )}
 

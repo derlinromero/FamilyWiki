@@ -15,6 +15,7 @@ import {
     setTreeFounders,
     removePersonPhoto,
     unlockBranchLink,
+    updateTree,
     updatePerson,
 } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
@@ -23,6 +24,7 @@ import { CompactDescendantStats, DetailedDescendantStats } from '../components/D
 import PhotoUploader from '../components/PhotoUploader';
 import ShareModal from '../components/ShareModal';
 import { formatLongBirthDate, getTodayIsoDate, isFutureIsoDate } from '../utils/dates';
+import { DEFAULT_TREE_THEME, TREE_THEMES, getTreeTheme } from '../utils/treeThemes';
 
 const emptyPersonForm = {
     name: '',
@@ -71,6 +73,9 @@ const TreePage = () => {
     const [branchActionPersonId, setBranchActionPersonId] = useState(null);
     const [branchActionError, setBranchActionError] = useState('');
     const [branchActionSuccess, setBranchActionSuccess] = useState('');
+    const [themeSaving, setThemeSaving] = useState(false);
+    const [themeError, setThemeError] = useState('');
+    const [themeSuccess, setThemeSuccess] = useState('');
     const [exportingText, setExportingText] = useState(false);
     const [exportingPdf, setExportingPdf] = useState(false);
     const familyTreeRef = useRef(null);
@@ -196,6 +201,7 @@ const TreePage = () => {
     }, [descendantsByFounder, externalProgenitors, founderIds, hasFounder, persons]);
 
     const founderPeople = founderIds.map((founderId) => personsById[founderId]).filter(Boolean);
+    const selectedTreeTheme = getTreeTheme(tree?.public_theme);
     const externalProgenitorIds = useMemo(
         () => new Set(externalProgenitors.map((person) => person.id)),
         [externalProgenitors]
@@ -537,6 +543,27 @@ const TreePage = () => {
             setFounderError(error.response?.data?.detail || 'No se pudieron guardar los fundadores');
         } finally {
             setSettingFounders(false);
+        }
+    };
+
+    const handleThemeSelect = async (themeId) => {
+        if (!tree || themeId === (tree.public_theme || DEFAULT_TREE_THEME)) return;
+
+        const previousTheme = tree.public_theme || DEFAULT_TREE_THEME;
+        setTree((currentTree) => ({ ...currentTree, public_theme: themeId }));
+        setThemeSaving(true);
+        setThemeError('');
+        setThemeSuccess('');
+        try {
+            const response = await updateTree(treeId, { public_theme: themeId });
+            setTree(response.data);
+            setThemeSuccess('Color característico actualizado.');
+        } catch (error) {
+            console.error('Error updating tree theme:', error);
+            setTree((currentTree) => ({ ...currentTree, public_theme: previousTheme }));
+            setThemeError(error.response?.data?.detail || 'No se pudo guardar el color característico');
+        } finally {
+            setThemeSaving(false);
         }
     };
 
@@ -956,6 +983,60 @@ const TreePage = () => {
                             </div>
                         )}
                     </div>
+                </section>
+
+                <section className="bg-white rounded-lg shadow p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <h2 className="text-lg font-semibold text-gray-800">Color característico</h2>
+                            <p className="mt-1 text-sm text-gray-600">
+                                Este color se usará en la portada y detalles de la vista pública compartida.
+                            </p>
+                        </div>
+                        {themeSaving && (
+                            <p className="text-sm font-medium text-gray-500">Guardando...</p>
+                        )}
+                    </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {TREE_THEMES.map((themeOption) => {
+                            const isSelected = selectedTreeTheme.id === themeOption.id;
+
+                            return (
+                                <button
+                                    key={themeOption.id}
+                                    type="button"
+                                    onClick={() => handleThemeSelect(themeOption.id)}
+                                    disabled={themeSaving}
+                                    aria-pressed={isSelected}
+                                    className={`cursor-pointer rounded-lg border p-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-default disabled:opacity-70 ${
+                                        isSelected
+                                            ? `${themeOption.admin.selectedBorder} ${themeOption.admin.selectedBg} ring-2 ${themeOption.admin.selectedRing}`
+                                            : 'border-gray-200 bg-white hover:bg-gray-50'
+                                    }`}
+                                >
+                                    <span className="flex items-center gap-3">
+                                        <span className={`h-8 w-8 rounded-full border border-white shadow ${themeOption.swatch}`} aria-hidden="true" />
+                                        <span>
+                                            <span className="block font-semibold text-gray-900">{themeOption.name}</span>
+                                            {isSelected && (
+                                                <span className="text-xs font-medium text-gray-600">Seleccionado</span>
+                                            )}
+                                        </span>
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {themeError && (
+                        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                            {themeError}
+                        </div>
+                    )}
+                    {themeSuccess && (
+                        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+                            {themeSuccess}
+                        </div>
+                    )}
                 </section>
 
                 {hasFounder && (

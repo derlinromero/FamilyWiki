@@ -45,6 +45,7 @@ describe('SharedTreePage', () => {
                 tree: {
                     id: 42,
                     name: 'Familia Compartida',
+                    public_theme: 'rose',
                     founder_person_1_id: 1,
                     founder_person_2_id: 2,
                     descendants_total: 3,
@@ -65,6 +66,7 @@ describe('SharedTreePage', () => {
         renderSharedTreePage();
 
         expect(await screen.findByRole('heading', { name: 'La historia de la familia Compartida' })).toBeInTheDocument();
+        expect(screen.getByRole('main')).toHaveClass('bg-gradient-to-br', 'from-rose-200', 'via-rose-50', 'to-pink-200');
         expect(screen.getByText('Un recorrido por nuestras raíces, recuerdos y generaciones.')).toBeInTheDocument();
         expect(screen.getByText('Núcleo fundador')).toBeInTheDocument();
         expect(screen.getByText('Ana y Luis')).toBeInTheDocument();
@@ -78,6 +80,7 @@ describe('SharedTreePage', () => {
         });
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');
+        expect(screen.getByRole('navigation')).toHaveClass('border-rose-400');
         expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();
         expect(screen.getByText('3 descendientes')).toBeInTheDocument();
         expect(screen.getByText('1 hijo')).toBeInTheDocument();

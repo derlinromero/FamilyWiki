@@ -10,6 +10,7 @@ class Tree(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     name = Column(String, nullable=False)
     share_token = Column(String, unique=True, nullable=False, index=True)
+    public_theme = Column(String, nullable=False, default="amber")
     root_person_id = Column(
         Integer,
         ForeignKey("persons.id", ondelete="SET NULL", use_alter=True, name="fk_trees_root_person_id_persons"),

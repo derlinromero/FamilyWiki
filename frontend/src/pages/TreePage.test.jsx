@@ -45,6 +45,7 @@ const apiMocks = vi.hoisted(() => ({
     updatePerson: vi.fn(),
     deletePerson: vi.fn(),
     setTreeFounders: vi.fn(),
+    updateTree: vi.fn(),
 }));
 
 vi.mock('../services/api', () => apiMocks);
@@ -52,6 +53,7 @@ vi.mock('../services/api', () => apiMocks);
 const baseTree = {
     id: 42,
     name: 'Árbol QA',
+    public_theme: 'amber',
     root_person_id: 1,
     founder_person_1_id: 1,
     founder_person_2_id: 2,
@@ -147,6 +149,26 @@ describe('TreePage V2 visualization', () => {
         await waitFor(() => {
             expect(apiMocks.setTreeFounders).toHaveBeenCalledWith('42', 1, 2);
         });
+    });
+
+    it('saves the public characteristic color from the admin page', async () => {
+        mockTreeData();
+        apiMocks.updateTree.mockResolvedValue({
+            data: {
+                ...baseTree,
+                public_theme: 'rose',
+            },
+        });
+
+        renderTreePage();
+
+        await screen.findByText('Color característico');
+        fireEvent.click(screen.getByRole('button', { name: 'Rosa' }));
+
+        await waitFor(() => {
+            expect(apiMocks.updateTree).toHaveBeenCalledWith('42', { public_theme: 'rose' });
+        });
+        expect(await screen.findByText('Color característico actualizado.')).toBeInTheDocument();
     });
 
     it('allows loose people before the first founder exists', async () => {
