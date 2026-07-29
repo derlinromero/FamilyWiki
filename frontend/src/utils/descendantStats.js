@@ -28,10 +28,13 @@ export const formatGenerationCount = ({ generation, count }) => (
 
 export const formatCompactGenerationSummary = (statsSource) => {
     const items = getDescendantGenerationItems(statsSource);
-    const visibleItems = items.map(formatGenerationCount);
+    const visibleItems = items.filter((item) => item.generation <= 5);
+    const extraItems = items.filter((item) => item.generation > 5);
 
     return {
-        visibleText: visibleItems.join(' · '),
-        hiddenText: '',
+        visibleItems,
+        extraItems,
+        visibleText: visibleItems.map(formatGenerationCount).join(' · '),
+        hiddenText: extraItems.map(formatGenerationCount).join(' · '),
     };
 };

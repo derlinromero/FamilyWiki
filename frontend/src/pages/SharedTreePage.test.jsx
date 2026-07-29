@@ -47,8 +47,12 @@ describe('SharedTreePage', () => {
                     name: 'Árbol Compartido',
                     founder_person_1_id: 1,
                     founder_person_2_id: 2,
-                    descendants_total: 1,
-                    descendants_by_generation: [{ generation: 1, count: 1 }],
+                    descendants_total: 3,
+                    descendants_by_generation: [
+                        { generation: 1, count: 1 },
+                        { generation: 2, count: 0 },
+                        { generation: 6, count: 2 },
+                    ],
                 },
                 persons: [
                     { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [], descendants_total: 1, descendants_by_generation: [{ generation: 1, count: 1 }] },
@@ -64,7 +68,22 @@ describe('SharedTreePage', () => {
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');
         expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();
-        expect(screen.getByText('1 descendiente')).toBeInTheDocument();
+        expect(screen.getByText('3 descendientes')).toBeInTheDocument();
+        expect(screen.getByText('1 hijo')).toBeInTheDocument();
+        expect(screen.queryByText('6ta generación: 2')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Ver 1 generación más' }));
+        const extraGenerationChip = screen.getByText('6ta generación: 2');
+        const collapseButton = screen.getByRole('button', { name: 'Ocultar generaciones' });
+        expect(extraGenerationChip).toBeInTheDocument();
+        expect(extraGenerationChip).toHaveClass('bg-slate-50', 'border-slate-200', 'text-slate-900');
+        expect(
+            extraGenerationChip.compareDocumentPosition(collapseButton)
+            & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+
+        fireEvent.click(collapseButton);
+        expect(screen.queryByText('6ta generación: 2')).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Ana' }));
         expect(screen.getByText('Persona seleccionada')).toBeInTheDocument();
