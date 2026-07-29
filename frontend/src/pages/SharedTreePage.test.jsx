@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SharedTreePage from './SharedTreePage';
@@ -39,7 +39,7 @@ describe('SharedTreePage', () => {
         vi.clearAllMocks();
     });
 
-    it('prioritizes the public tree without marketing cards', async () => {
+    it('shows a warm welcome screen before revealing the shared tree', async () => {
         apiMocks.getSharedTree.mockResolvedValue({
             data: {
                 tree: {
@@ -64,7 +64,19 @@ describe('SharedTreePage', () => {
 
         renderSharedTreePage();
 
-        expect(await screen.findByText('Árbol Compartido')).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'La historia de Árbol Compartido' })).toBeInTheDocument();
+        expect(screen.getByText('Un recorrido por nuestras raíces, recuerdos y generaciones.')).toBeInTheDocument();
+        expect(screen.getByText('Núcleo fundador')).toBeInTheDocument();
+        expect(screen.getByText('Ana')).toBeInTheDocument();
+        expect(screen.getByText('Luis')).toBeInTheDocument();
+        expect(screen.queryByTestId('shared-family-tree')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Conocer la familia' }));
+
+        expect(await screen.findByRole('heading', { name: 'Árbol Compartido' })).toBeInTheDocument();
+        await waitFor(() => {
+            expect(screen.queryByRole('heading', { name: 'La historia de Árbol Compartido' })).not.toBeInTheDocument();
+        });
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');
         expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();

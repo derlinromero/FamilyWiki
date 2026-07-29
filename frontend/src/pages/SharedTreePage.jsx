@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from 'react-router-dom';
 import { getSharedTree } from '../services/api';
 import FamilyTree from '../components/FamilyTree';
@@ -77,13 +77,92 @@ const SelectedPersonPanel = ({
     </>
 );
 
+const FounderPortrait = ({ person }) => (
+    <div className="flex flex-col items-center text-center">
+        {person.photo_url && (
+            <div className="h-28 w-28 overflow-hidden rounded-full border-4 border-white bg-white shadow-xl shadow-amber-950/10">
+                <img
+                    src={person.photo_url}
+                    alt={`Foto de ${person.name}`}
+                    className="h-full w-full object-cover"
+                />
+            </div>
+        )}
+        <p className={`${person.photo_url ? 'mt-3' : ''} text-base font-semibold text-stone-900`}>
+            {person.name}
+        </p>
+    </div>
+);
+
+const SharedTreeWelcome = ({
+    treeName,
+    founderPeople,
+    isLeaving,
+    onEnter,
+}) => {
+    const hasFounders = founderPeople.length > 0;
+    const founderLabel = founderPeople.length === 1 ? 'Fundador/a' : 'Núcleo fundador';
+    const hasFounderPhoto = founderPeople.some((person) => person.photo_url);
+    const displayTreeName = treeName || 'este árbol familiar';
+
+    return (
+        <main
+            className={`min-h-screen overflow-hidden bg-[#fbf7f0] transition-opacity duration-500 ease-out motion-reduce:transition-none ${isLeaving ? 'opacity-0' : 'opacity-100'}`}
+        >
+            <section className="relative flex min-h-screen items-center justify-center px-8 py-16">
+                <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-white to-transparent" aria-hidden="true" />
+                <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-amber-100/50 to-transparent" aria-hidden="true" />
+                <div className="absolute inset-y-12 left-0 w-px bg-gradient-to-b from-transparent via-amber-300/60 to-transparent" aria-hidden="true" />
+                <div className="absolute inset-y-12 right-0 w-px bg-gradient-to-b from-transparent via-stone-300/70 to-transparent" aria-hidden="true" />
+
+                <div className={`relative mx-auto grid w-full max-w-6xl items-center gap-12 transition-all duration-500 ease-out motion-reduce:transition-none lg:grid-cols-[1.1fr_0.9fr] ${isLeaving ? 'translate-y-3' : 'translate-y-0'}`}>
+                    <div className="max-w-3xl">
+                        <p className="text-sm font-semibold uppercase tracking-[0.24em] text-amber-700">
+                            Árbol familiar compartido
+                        </p>
+                        <h1 className="mt-5 text-5xl font-bold leading-tight text-stone-950 sm:text-6xl lg:text-7xl">
+                            La historia de {displayTreeName}
+                        </h1>
+                        <p className="mt-6 max-w-2xl text-xl leading-8 text-stone-700">
+                            Un recorrido por nuestras raíces, recuerdos y generaciones.
+                        </p>
+                        <button
+                            type="button"
+                            onClick={onEnter}
+                            className="mt-10 cursor-pointer rounded-full bg-stone-950 px-8 py-4 text-base font-semibold text-white shadow-xl shadow-stone-950/15 transition-colors duration-200 hover:bg-amber-800 focus:outline-none focus:ring-2 focus:ring-amber-700 focus:ring-offset-4 focus:ring-offset-[#fbf7f0]"
+                        >
+                            Conocer la familia
+                        </button>
+                    </div>
+
+                    {hasFounders && (
+                        <aside className="justify-self-center rounded-lg border border-white/80 bg-white/75 p-8 text-center shadow-2xl shadow-amber-950/10 backdrop-blur">
+                            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-stone-500">
+                                {founderLabel}
+                            </p>
+                            <div className={`mt-6 flex items-start justify-center gap-8 ${hasFounderPhoto ? '' : 'pt-2'}`}>
+                                {founderPeople.map((person) => (
+                                    <FounderPortrait key={person.id} person={person} />
+                                ))}
+                            </div>
+                        </aside>
+                    )}
+                </div>
+            </section>
+        </main>
+    );
+};
+
 const SharedTreePage = () => {
     const { shareToken } = useParams();
     const [tree, setTree] = useState(null);
     const [persons, setPersons] = useState([]);
     const [selectedPerson, setSelectedPerson] = useState(null);
+    const [hasEnteredTree, setHasEnteredTree] = useState(false);
+    const [isLeavingWelcome, setIsLeavingWelcome] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const welcomeTransitionTimeoutRef = useRef(null);
 
     const loadSharedTree = useCallback(async () => {
         try {
@@ -93,6 +172,8 @@ const SharedTreePage = () => {
             setTree(response.data.tree);
             setPersons(response.data.persons);
             setSelectedPerson(null);
+            setHasEnteredTree(false);
+            setIsLeavingWelcome(false);
         } catch (error) {
             console.error('Error loading shared tree:', error);
             setError(error?.response?.status === 404
@@ -108,11 +189,20 @@ const SharedTreePage = () => {
         loadSharedTree();
     }, [loadSharedTree]);
 
+    useEffect(() => () => {
+        if (welcomeTransitionTimeoutRef.current) {
+            window.clearTimeout(welcomeTransitionTimeoutRef.current);
+        }
+    }, []);
+
     const founderIds = [
         tree?.founder_person_1_id,
         tree?.founder_person_2_id,
     ].filter(Boolean);
     const personsById = Object.fromEntries(persons.map((person) => [person.id, person]));
+    const founderPeople = founderIds
+        .map((founderId) => personsById[founderId])
+        .filter(Boolean);
     const selectedPersonDetails = selectedPerson ? personsById[selectedPerson.id] || selectedPerson : null;
     const selectedStatsTitle = selectedPersonDetails && founderIds.includes(selectedPersonDetails.id) && founderIds.length === 2
         ? 'Descendencia del núcleo fundador'
@@ -124,6 +214,15 @@ const SharedTreePage = () => {
             onClose={() => setSelectedPerson(null)}
         />
     );
+    const handleEnterTree = () => {
+        setIsLeavingWelcome(true);
+        if (welcomeTransitionTimeoutRef.current) {
+            window.clearTimeout(welcomeTransitionTimeoutRef.current);
+        }
+        welcomeTransitionTimeoutRef.current = window.setTimeout(() => {
+            setHasEnteredTree(true);
+        }, 450);
+    };
 
     if (loading) {
         return (
@@ -147,6 +246,17 @@ const SharedTreePage = () => {
                     <p className="text-gray-600 mb-6">{error}</p>
                 </div>
             </div>
+        );
+    }
+
+    if (!hasEnteredTree) {
+        return (
+            <SharedTreeWelcome
+                treeName={tree?.name}
+                founderPeople={founderPeople}
+                isLeaving={isLeavingWelcome}
+                onEnter={handleEnterTree}
+            />
         );
     }
 
