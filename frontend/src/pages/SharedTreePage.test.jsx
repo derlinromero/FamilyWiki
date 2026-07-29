@@ -44,7 +44,7 @@ describe('SharedTreePage', () => {
             data: {
                 tree: {
                     id: 42,
-                    name: 'Árbol Compartido',
+                    name: 'Familia Compartida',
                     founder_person_1_id: 1,
                     founder_person_2_id: 2,
                     descendants_total: 3,
@@ -64,18 +64,17 @@ describe('SharedTreePage', () => {
 
         renderSharedTreePage();
 
-        expect(await screen.findByRole('heading', { name: 'La historia de Árbol Compartido' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'La historia de la familia Compartida' })).toBeInTheDocument();
         expect(screen.getByText('Un recorrido por nuestras raíces, recuerdos y generaciones.')).toBeInTheDocument();
         expect(screen.getByText('Núcleo fundador')).toBeInTheDocument();
-        expect(screen.getByText('Ana')).toBeInTheDocument();
-        expect(screen.getByText('Luis')).toBeInTheDocument();
+        expect(screen.getByText('Ana y Luis')).toBeInTheDocument();
         expect(screen.queryByTestId('shared-family-tree')).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Conocer la familia' }));
 
-        expect(await screen.findByRole('heading', { name: 'Árbol Compartido' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'Familia Compartida' })).toBeInTheDocument();
         await waitFor(() => {
-            expect(screen.queryByRole('heading', { name: 'La historia de Árbol Compartido' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('heading', { name: 'La historia de la familia Compartida' })).not.toBeInTheDocument();
         });
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');

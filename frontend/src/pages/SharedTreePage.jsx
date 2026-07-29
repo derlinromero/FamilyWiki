@@ -77,21 +77,44 @@ const SelectedPersonPanel = ({
     </>
 );
 
-const FounderPortrait = ({ person }) => (
-    <div className="flex flex-col items-center text-center">
-        {person.photo_url && (
-            <div className="h-28 w-28 overflow-hidden rounded-full border-4 border-white bg-white shadow-xl shadow-amber-950/10">
-                <img
-                    src={person.photo_url}
-                    alt={`Foto de ${person.name}`}
-                    className="h-full w-full object-cover"
-                />
-            </div>
-        )}
-        <p className={`${person.photo_url ? 'mt-3' : ''} text-base font-semibold text-stone-900`}>
-            {person.name}
+const FounderPortrait = ({ person }) => {
+    if (!person.photo_url) return null;
+
+    return (
+        <div className="h-36 w-36 overflow-hidden rounded-full border-4 border-white bg-white shadow-xl shadow-amber-950/10">
+            <img
+                src={person.photo_url}
+                alt={`Foto de ${person.name}`}
+                className="h-full w-full object-cover"
+            />
+        </div>
+    );
+};
+
+const formatFounderNames = (founderPeople) => {
+    const names = founderPeople
+        .map((person) => person.name)
+        .filter(Boolean);
+
+    if (names.length <= 1) return names[0] || '';
+
+    return `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
+};
+
+const FounderNamePlate = ({ founderNames, hasFounderPhoto }) => (
+    <div
+        className={`${hasFounderPhoto ? 'mt-7 border-t border-stone-200 pt-6' : 'mt-8 rounded-lg border border-amber-200 bg-amber-50/70 px-10 py-8 shadow-inner shadow-white/70'}`}
+    >
+        <p className={`${hasFounderPhoto ? 'text-3xl' : 'text-4xl'} font-bold leading-tight text-stone-950`}>
+            {founderNames}
         </p>
     </div>
+);
+
+const formatWelcomeTreeName = (treeName) => (
+    treeName
+        ? treeName.replace(/\bFamilia\b/g, 'familia')
+        : 'este árbol familiar'
 );
 
 const SharedTreeWelcome = ({
@@ -103,7 +126,8 @@ const SharedTreeWelcome = ({
     const hasFounders = founderPeople.length > 0;
     const founderLabel = founderPeople.length === 1 ? 'Fundador/a' : 'Núcleo fundador';
     const hasFounderPhoto = founderPeople.some((person) => person.photo_url);
-    const displayTreeName = treeName || 'este árbol familiar';
+    const founderNames = formatFounderNames(founderPeople);
+    const displayTreeName = formatWelcomeTreeName(treeName);
 
     return (
         <main
@@ -117,11 +141,8 @@ const SharedTreeWelcome = ({
 
                 <div className={`relative mx-auto grid w-full max-w-6xl items-center gap-12 transition-all duration-500 ease-out motion-reduce:transition-none lg:grid-cols-[1.1fr_0.9fr] ${isLeaving ? 'translate-y-3' : 'translate-y-0'}`}>
                     <div className="max-w-3xl">
-                        <p className="text-sm font-semibold uppercase tracking-[0.24em] text-amber-700">
-                            Árbol familiar compartido
-                        </p>
-                        <h1 className="mt-5 text-5xl font-bold leading-tight text-stone-950 sm:text-6xl lg:text-7xl">
-                            La historia de {displayTreeName}
+                        <h1 className="text-5xl font-bold leading-tight text-stone-950 sm:text-6xl lg:text-7xl">
+                            La historia de la {displayTreeName}
                         </h1>
                         <p className="mt-6 max-w-2xl text-xl leading-8 text-stone-700">
                             Un recorrido por nuestras raíces, recuerdos y generaciones.
@@ -136,15 +157,21 @@ const SharedTreeWelcome = ({
                     </div>
 
                     {hasFounders && (
-                        <aside className="justify-self-center rounded-lg border border-white/80 bg-white/75 p-8 text-center shadow-2xl shadow-amber-950/10 backdrop-blur">
-                            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-stone-500">
+                        <aside className="justify-self-center rounded-lg border border-white/80 bg-white/75 p-12 text-center shadow-2xl shadow-amber-950/10 backdrop-blur">
+                            <p className="text-sm font-semibold uppercase tracking-[0.22em] text-stone-500">
                                 {founderLabel}
                             </p>
-                            <div className={`mt-6 flex items-start justify-center gap-8 ${hasFounderPhoto ? '' : 'pt-2'}`}>
-                                {founderPeople.map((person) => (
-                                    <FounderPortrait key={person.id} person={person} />
-                                ))}
-                            </div>
+                            {hasFounderPhoto && (
+                                <div className="mt-8 flex items-start justify-center gap-10">
+                                    {founderPeople.map((person) => (
+                                        <FounderPortrait key={person.id} person={person} />
+                                    ))}
+                                </div>
+                            )}
+                            <FounderNamePlate
+                                founderNames={founderNames}
+                                hasFounderPhoto={hasFounderPhoto}
+                            />
                         </aside>
                     )}
                 </div>
