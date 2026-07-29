@@ -121,12 +121,16 @@ const SharedTreePage = () => {
                             </section>
                         )}
 
-                        <TreeCanvasFrame variant="public">
+                        <TreeCanvasFrame
+                            variant="public"
+                            className="relative left-1/2 w-screen -translate-x-1/2 px-2 sm:px-4"
+                        >
                             <FamilyTree
                                 persons={persons}
                                 founderIds={founderIds}
                                 onPersonClick={setSelectedPerson}
                                 readOnly={true}
+                                showFullscreenControl
                             />
                         </TreeCanvasFrame>
                     </>

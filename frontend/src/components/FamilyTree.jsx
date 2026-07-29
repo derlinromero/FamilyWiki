@@ -23,7 +23,7 @@ import { toPng } from 'html-to-image';
 import jsPDF from 'jspdf';
 import '@xyflow/react/dist/style.css';
 import { buildFamilyGraph } from './familyGraph';
-import { formatCompactBirthDate } from '../utils/dates';
+import { formatPersonMetadata, getGenerationStyles } from './familyTreeDisplay';
 import { getInitials } from '../utils/photos';
 
 const getGenderStyles = (gender) => {
@@ -41,71 +41,6 @@ const getGenderStyles = (gender) => {
                 icon: '?',
             };
     }
-};
-
-const generationPalette = [
-    {
-        card: 'bg-sky-50 border-sky-300',
-        header: 'bg-sky-100',
-        minimap: '#bae6fd',
-    },
-    {
-        card: 'bg-emerald-50 border-emerald-300',
-        header: 'bg-emerald-100',
-        minimap: '#a7f3d0',
-    },
-    {
-        card: 'bg-violet-50 border-violet-300',
-        header: 'bg-violet-100',
-        minimap: '#ddd6fe',
-    },
-    {
-        card: 'bg-rose-50 border-rose-300',
-        header: 'bg-rose-100',
-        minimap: '#fecdd3',
-    },
-    {
-        card: 'bg-orange-50 border-orange-300',
-        header: 'bg-orange-100',
-        minimap: '#fed7aa',
-    },
-    {
-        card: 'bg-slate-50 border-slate-300',
-        header: 'bg-slate-100',
-        minimap: '#cbd5e1',
-    },
-    {
-        card: 'bg-indigo-50 border-indigo-300',
-        header: 'bg-indigo-100',
-        minimap: '#c7d2fe',
-    },
-];
-
-export const getGenerationStyles = (generation = 0, isFounder = false) => {
-    if (isFounder || generation === 0) {
-        return {
-            card: 'border-amber-400 ring-2 ring-amber-300 bg-amber-50',
-            header: 'bg-amber-100',
-            minimap: '#fcd34d',
-        };
-    }
-
-    const paletteIndex = (Math.max(generation, 1) - 1) % generationPalette.length;
-    return generationPalette[paletteIndex];
-};
-
-export const formatPersonMetadata = ({ birthDate, genderIcon }) => {
-    const metadata = [];
-
-    if (birthDate) {
-        metadata.push(formatCompactBirthDate(birthDate));
-    }
-
-    if (genderIcon && genderIcon !== '?') {
-        metadata.push(genderIcon);
-    }
-
-    return metadata.join(' · ');
 };
 
 const PersonNode = ({ data }) => {
@@ -295,10 +230,12 @@ const FamilyTree = forwardRef(({
     showNodeActions = true,
     showControls = true,
     showMiniMap = true,
+    showFullscreenControl = false,
     className = 'h-full',
 }, ref) => {
     const wrapperRef = useRef(null);
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
+    const [isFullscreen, setIsFullscreen] = useState(false);
 
     const calculateTreeLayout = useCallback((treePersons) => (
         buildFamilyGraph({
@@ -357,6 +294,41 @@ const FamilyTree = forwardRef(({
         return () => observer.disconnect();
     }, [fitTree]);
 
+    useEffect(() => {
+        if (!showFullscreenControl || typeof document === 'undefined') {
+            return undefined;
+        }
+
+        const handleFullscreenChange = () => {
+            setIsFullscreen(document.fullscreenElement === wrapperRef.current);
+            window.requestAnimationFrame(() => fitTree(200));
+        };
+
+        document.addEventListener('fullscreenchange', handleFullscreenChange);
+
+        return () => {
+            document.removeEventListener('fullscreenchange', handleFullscreenChange);
+        };
+    }, [fitTree, showFullscreenControl]);
+
+    const handleToggleFullscreen = useCallback(async () => {
+        const wrapperElement = wrapperRef.current;
+        if (!wrapperElement || typeof document === 'undefined') return;
+
+        if (document.fullscreenElement === wrapperElement) {
+            await document.exitFullscreen();
+            return;
+        }
+
+        if (wrapperElement.requestFullscreen) {
+            await wrapperElement.requestFullscreen();
+        }
+    }, []);
+
+    const canUseFullscreen = typeof document !== 'undefined'
+        && typeof document.createElement === 'function'
+        && Boolean(document.createElement('div').requestFullscreen);
+
     useImperativeHandle(ref, () => ({
         async exportAsPdf(fileName = 'family-tree.pdf') {
             const personNodes = nodes.filter((node) => node.type === 'person');
@@ -406,7 +378,19 @@ const FamilyTree = forwardRef(({
     }), [nodes, reactFlowInstance]);
 
     return (
-        <div ref={wrapperRef} className={`w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 ${className}`}>
+        <div
+            ref={wrapperRef}
+            className={`relative w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 ${className} ${isFullscreen ? 'h-screen rounded-none border-0' : ''}`}
+        >
+            {showFullscreenControl && canUseFullscreen && (
+                <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    className="absolute right-3 top-3 z-10 rounded-md border border-stone-300 bg-white/95 px-3 py-2 text-sm font-medium text-stone-800 shadow-sm transition hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-500 focus:ring-offset-2"
+                >
+                    {isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+                </button>
+            )}
             <ReactFlow
                 nodes={nodes}
                 edges={edges}

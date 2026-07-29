@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatPersonMetadata, getGenerationStyles } from './FamilyTree';
+import { formatPersonMetadata, getGenerationStyles } from './familyTreeDisplay';
 import {
     MAX_CARD_WIDTH,
     MIN_CARD_WIDTH,

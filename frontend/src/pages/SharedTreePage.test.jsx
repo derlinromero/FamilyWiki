@@ -11,9 +11,10 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../services/api', () => apiMocks);
 
 vi.mock('../components/FamilyTree', () => ({
-    default: ({ persons, founderIds, readOnly, onPersonClick }) => (
+    default: ({ persons, founderIds, readOnly, onPersonClick, showFullscreenControl }) => (
         <div data-testid="shared-family-tree">
             {persons.length} personas · {founderIds.length} fundadores · {readOnly ? 'solo lectura' : 'editable'}
+            {showFullscreenControl ? ' · fullscreen disponible' : ''}
             {persons.map((person) => (
                 <button key={person.id} type="button" onClick={() => onPersonClick(person)}>
                     {person.name}
@@ -61,6 +62,7 @@ describe('SharedTreePage', () => {
 
         expect(await screen.findByText('Árbol Compartido')).toBeInTheDocument();
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
+        expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');
         expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();
         expect(screen.getByText('1 descendiente')).toBeInTheDocument();
 
