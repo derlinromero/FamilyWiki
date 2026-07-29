@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
+import { formatPersonMetadata } from './FamilyTree';
 import { buildFamilyGraph } from './familyGraph';
+
+describe('formatPersonMetadata', () => {
+    it('shows the gender symbol after the compact birth date', () => {
+        expect(formatPersonMetadata({
+            birthDate: '1950-01-01',
+            genderIcon: '♀',
+        })).toBe('Nac. 01/01/1950 · ♀');
+    });
+
+    it('shows only the gender symbol when birth date is missing', () => {
+        expect(formatPersonMetadata({
+            birthDate: null,
+            genderIcon: '♂',
+        })).toBe('♂');
+    });
+});
 
 describe('buildFamilyGraph', () => {
     it('creates one reusable union node for children with the same two progenitors', () => {

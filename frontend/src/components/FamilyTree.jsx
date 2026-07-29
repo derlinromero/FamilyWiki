@@ -52,8 +52,26 @@ const getGenderStyles = (gender) => {
     }
 };
 
+export const formatPersonMetadata = ({ birthDate, genderIcon }) => {
+    const metadata = [];
+
+    if (birthDate) {
+        metadata.push(formatCompactBirthDate(birthDate));
+    }
+
+    if (genderIcon && genderIcon !== '?') {
+        metadata.push(genderIcon);
+    }
+
+    return metadata.join(' · ');
+};
+
 const PersonNode = ({ data }) => {
     const styles = getGenderStyles(data.gender);
+    const metadata = formatPersonMetadata({
+        birthDate: data.birth_date,
+        genderIcon: styles.icon,
+    });
     const hiddenHandleStyle = {
         width: 0,
         height: 0,
@@ -114,8 +132,8 @@ const PersonNode = ({ data }) => {
             </div>
 
             <div className="px-3 py-2 space-y-1 text-center">
-                {data.birth_date && (
-                    <div className="text-xs text-gray-600">{formatCompactBirthDate(data.birth_date)}</div>
+                {metadata && (
+                    <div className="text-xs text-gray-600">{metadata}</div>
                 )}
                 {data.childrenCount > 0 && (
                     <div className="text-xs text-gray-600">
