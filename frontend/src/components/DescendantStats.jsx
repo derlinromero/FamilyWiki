@@ -7,6 +7,7 @@ import {
     hasDescendantStats,
 } from '../utils/descendantStats';
 import { getGenerationStyles } from './familyTreeDisplay';
+import { getTreeTheme } from '../utils/treeThemes';
 
 const DescendantGenerationChips = ({ items, className = '', itemClassName = '', ...props }) => (
     <div className={`flex flex-wrap justify-center gap-2 ${className}`} {...props}>
@@ -21,9 +22,13 @@ const DescendantGenerationChips = ({ items, className = '', itemClassName = '', 
     </div>
 );
 
-export const CompactDescendantStats = ({ statsSource, size = 'default' }) => {
+export const CompactDescendantStats = ({ statsSource, size = 'default', themeId = null }) => {
     const [showExtraGenerations, setShowExtraGenerations] = useState(false);
     const extraGenerationsId = useId();
+    const theme = themeId ? getTreeTheme(themeId) : null;
+    const buttonClassName = theme
+        ? theme.public.button
+        : 'text-violet-700 hover:bg-violet-50 focus:ring-violet-500';
 
     if (!hasDescendantStats(statsSource)) return null;
 
@@ -69,7 +74,7 @@ export const CompactDescendantStats = ({ statsSource, size = 'default' }) => {
                         aria-expanded={showExtraGenerations}
                         aria-controls={extraGenerationsId}
                         onClick={() => setShowExtraGenerations((isShown) => !isShown)}
-                        className="cursor-pointer rounded-md px-3 py-1.5 text-sm font-semibold text-violet-700 transition-colors hover:bg-violet-50 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
+                        className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 ${buttonClassName}`}
                     >
                         {showExtraGenerations
                             ? 'Ocultar generaciones'

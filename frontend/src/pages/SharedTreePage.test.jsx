@@ -1,8 +1,9 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SharedTreePage from './SharedTreePage';
+import { PUBLIC_ATTRIBUTION_TEXT } from '../components/PublicAttribution';
 
 const apiMocks = vi.hoisted(() => ({
     getSharedTree: vi.fn(),
@@ -39,12 +40,13 @@ describe('SharedTreePage', () => {
         vi.clearAllMocks();
     });
 
-    it('prioritizes the public tree without marketing cards', async () => {
+    it('shows a warm welcome screen before revealing the shared tree', async () => {
         apiMocks.getSharedTree.mockResolvedValue({
             data: {
                 tree: {
                     id: 42,
-                    name: 'Árbol Compartido',
+                    name: 'Familia Compartida',
+                    public_theme: 'rose',
                     founder_person_1_id: 1,
                     founder_person_2_id: 2,
                     descendants_total: 3,
@@ -64,9 +66,25 @@ describe('SharedTreePage', () => {
 
         renderSharedTreePage();
 
-        expect(await screen.findByText('Árbol Compartido')).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'La historia de la familia Compartida' })).toBeInTheDocument();
+        expect(screen.getByRole('main')).toHaveClass('bg-gradient-to-br', 'from-rose-200', 'via-rose-50', 'to-pink-200');
+        expect(screen.getByText('Un recorrido por nuestras raíces, recuerdos y generaciones.')).toBeInTheDocument();
+        expect(screen.getByText('Núcleo fundador')).toBeInTheDocument();
+        expect(screen.getByText('Ana y Luis')).toBeInTheDocument();
+        expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
+        expect(screen.queryByTestId('shared-family-tree')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Conocer la familia' }));
+
+        expect(await screen.findByRole('heading', { name: 'Familia Compartida' })).toBeInTheDocument();
+        await waitFor(() => {
+            expect(screen.queryByRole('heading', { name: 'La historia de la familia Compartida' })).not.toBeInTheDocument();
+        });
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');
+        expect(screen.getByRole('navigation')).toHaveClass('border-rose-400');
+        expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
+        expect(screen.queryByText('👁️ Solo Lectura')).not.toBeInTheDocument();
         expect(screen.getByText('Descendencia del núcleo fundador')).toBeInTheDocument();
         expect(screen.getByText('3 descendientes')).toBeInTheDocument();
         expect(screen.getByText('1 hijo')).toBeInTheDocument();

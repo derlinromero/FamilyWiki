@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { vi, describe, it, beforeEach, expect } from 'vitest';
 
 import BranchPage from './BranchPage';
+import { PUBLIC_ATTRIBUTION_TEXT } from '../components/PublicAttribution';
 
 const apiMocks = vi.hoisted(() => ({
     getPublicBranch: vi.fn(),
@@ -83,6 +84,7 @@ describe('BranchPage collaborative UX', () => {
         renderBranchPage();
 
         expect(await screen.findByText('Familia de Carlos Pérez')).toBeInTheDocument();
+        expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Elegir familiar' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Completar' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Vista previa' })).toBeInTheDocument();
@@ -255,6 +257,7 @@ describe('BranchPage collaborative UX', () => {
             expect(apiMocks.publishBranch).toHaveBeenCalledWith('token-publish');
         });
         expect(await screen.findByText('Rama publicada')).toBeInTheDocument();
+        expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
         expect(screen.getByTestId('branch-family-tree')).toHaveAttribute('data-readonly', 'yes');
         expect(screen.getByTestId('branch-family-tree').parentElement).toHaveClass('h-[calc(100vh-110px)]');
         expect(screen.queryByRole('button', { name: 'Guardar borrador' })).not.toBeInTheDocument();
@@ -272,6 +275,7 @@ describe('BranchPage collaborative UX', () => {
         renderBranchPage('token-readonly');
 
         await screen.findByText('Rama publicada');
+        expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
         vi.useFakeTimers();
         await act(async () => {
             await vi.advanceTimersByTimeAsync(1500);

@@ -42,8 +42,8 @@ export const createTree = (name) =>
 export const getTree = (treeId, name) =>
     api.get(`/trees/${treeId}`, { name });
 
-export const updateTree = (treeId, name) =>
-    api.put(`/trees/${treeId}`, { name });
+export const updateTree = (treeId, payload) =>
+    api.put(`/trees/${treeId}`, payload);
 
 export const deleteTree = (treeId) =>
     api.delete(`/trees/${treeId}`);

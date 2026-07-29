@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/authContext";
 import { getTrees, createTree, deleteTree } from '../services/api';
+import { getTreeTheme } from '../utils/treeThemes';
 
 const Dashboard = () => {
     const [trees, setTrees] = useState([]);
@@ -106,9 +107,19 @@ const Dashboard = () => {
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {trees.map((tree) => (
+                        {trees.map((tree) => {
+                            const theme = getTreeTheme(tree.public_theme);
+
+                            return (
                             <div key={tree.id} className="bg-white p-6 rounded-lg shadow hover:shadow-lg transition-shadow">
-                                <h3 className="text-xl font-semibold mb-2">{tree.name}</h3>
+                                <div className="mb-2 flex items-start justify-between gap-3">
+                                    <h3 className="text-xl font-semibold">{tree.name}</h3>
+                                    <span
+                                        className={`mt-1 h-5 w-5 shrink-0 rounded-full border border-white shadow ${theme.swatch}`}
+                                        aria-label={`Color característico: ${theme.name}`}
+                                        title={`Color característico: ${theme.name}`}
+                                    />
+                                </div>
                                 <p className="text-gray-500 text-sm mb-4">
                                     Creado: {new Date(tree.created_at).toLocaleDateString('es-ES')}
                                 </p>
@@ -127,7 +138,8 @@ const Dashboard = () => {
                                     </button>
                                 </div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>

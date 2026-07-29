@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import FamilyTree from '../components/FamilyTree';
 import PhotoUploader from '../components/PhotoUploader';
+import PublicAttribution from '../components/PublicAttribution';
 import TreeCanvasFrame from '../components/TreeCanvasFrame';
 import {
     commitBranchDraftPhoto,
@@ -679,8 +680,13 @@ const BranchPage = () => {
             <div className="min-h-screen bg-stone-100 text-stone-900">
                 <main className="mx-auto flex min-h-screen max-w-6xl flex-col px-3 py-4 sm:px-6">
                     <header className="mb-3 rounded-lg border border-stone-200 bg-white px-4 py-3 shadow-sm">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Rama publicada</p>
-                        <h1 className="text-lg font-semibold text-stone-950">{branch.root_person.name}</h1>
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Rama publicada</p>
+                                <h1 className="text-lg font-semibold text-stone-950">{branch.root_person.name}</h1>
+                            </div>
+                            <PublicAttribution />
+                        </div>
                     </header>
                     {previewGraph && (
                         <TreeCanvasFrame variant="branchPublished">
@@ -704,11 +710,16 @@ const BranchPage = () => {
         <div className="min-h-screen bg-stone-100 text-stone-900">
             <main className="mx-auto max-w-6xl px-3 py-4 sm:px-6 lg:py-8">
                 <header className="mb-4 rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Rama familiar</p>
-                    <h1 className="mt-1 text-xl font-semibold text-stone-950 sm:text-2xl">
-                        Familia de {branch.root_person.name}
-                    </h1>
-                    <p className="mt-1 text-sm text-stone-500">Árbol: {branch.tree_name}</p>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                            <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Rama familiar</p>
+                            <h1 className="mt-1 text-xl font-semibold text-stone-950 sm:text-2xl">
+                                Familia de {branch.root_person.name}
+                            </h1>
+                            <p className="mt-1 text-sm text-stone-500">Árbol: {branch.tree_name}</p>
+                        </div>
+                        <PublicAttribution />
+                    </div>
                 </header>
 
                 <div className="sticky top-0 z-30 -mx-3 border-y border-stone-200 bg-white/95 px-3 py-3 backdrop-blur sm:static sm:mx-0 sm:mb-4 sm:rounded-lg sm:border sm:px-4">

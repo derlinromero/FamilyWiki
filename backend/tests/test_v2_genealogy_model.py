@@ -89,6 +89,22 @@ class V2GenealogyModelTests(unittest.TestCase):
         self.assertEqual(response.json()["founder_person_2_id"], founder_2["id"])
         self.assertEqual(response.json()["root_person_id"], founder_1["id"])
 
+    def test_tree_public_theme_defaults_and_validates_allowed_values(self):
+        tree = self.create_tree()
+        self.assertEqual(tree["public_theme"], "amber")
+
+        response = self.client.put(f"/trees/{tree['id']}", json={"public_theme": "rose"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["public_theme"], "rose")
+        self.assertEqual(response.json()["name"], "V2 Tree")
+
+        shared_response = self.client.get(f"/share/{tree['share_token']}")
+        self.assertEqual(shared_response.status_code, 200, shared_response.text)
+        self.assertEqual(shared_response.json()["tree"]["public_theme"], "rose")
+
+        invalid_response = self.client.put(f"/trees/{tree['id']}", json={"public_theme": "neon"})
+        self.assertEqual(invalid_response.status_code, 422, invalid_response.text)
+
     def test_tree_descendant_stats_count_all_generations_without_duplicates(self):
         tree = self.create_tree()
         founder_1 = self.create_person(tree["id"], "Ana", gender="female")

@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field
 from datetime import datetime
+from typing import Literal
 
+TreePublicTheme = Literal["amber", "sky", "teal", "rose", "violet", "terracotta", "slate"]
 
 class DescendantGenerationResponse(BaseModel):
     generation: int
@@ -10,10 +12,12 @@ class DescendantGenerationResponse(BaseModel):
 class TreeCreate(BaseModel):
     """Datos para crear un árbol"""
     name: str
+    public_theme: TreePublicTheme = "amber"
 
 class TreeUpdate(BaseModel):
     """Datos para actualizar un árbol"""
-    name: str
+    name: str | None = None
+    public_theme: TreePublicTheme | None = None
 
 class TreeResponse(BaseModel):
     """Respuesta con información del árbol"""
@@ -21,6 +25,7 @@ class TreeResponse(BaseModel):
     user_id: int
     name: str
     share_token: str
+    public_theme: TreePublicTheme = "amber"
     root_person_id: int | None = None
     founder_person_1_id: int | None = None
     founder_person_2_id: int | None = None
@@ -36,6 +41,7 @@ class TreeListResponse(BaseModel):
     """Respuesta resumida para listar árboles (sin share_token por seguridad)"""
     id: int
     name: str
+    public_theme: TreePublicTheme = "amber"
     root_person_id: int | None = None
     founder_person_1_id: int | None = None
     founder_person_2_id: int | None = None

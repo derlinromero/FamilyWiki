@@ -24,6 +24,7 @@ import jsPDF from 'jspdf';
 import '@xyflow/react/dist/style.css';
 import { buildFamilyGraph } from './familyGraph';
 import { formatPersonMetadata, getGenerationStyles } from './familyTreeDisplay';
+import { PUBLIC_ATTRIBUTION_TEXT } from './PublicAttribution';
 import { getInitials } from '../utils/photos';
 
 const getGenderStyles = (gender) => {
@@ -254,6 +255,7 @@ const FamilyTree = forwardRef(({
 
     const [nodes, setNodes, onNodesChange] = useNodesState(layoutNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(layoutEdges);
+
     const viewportKey = useMemo(() => (
         nodes
             .map((node) => `${node.id}:${Math.round(node.position.x)}:${Math.round(node.position.y)}`)
@@ -374,6 +376,10 @@ const FamilyTree = forwardRef(({
             });
 
             pdf.addImage(dataUrl, 'PNG', 0, 0, width, height, undefined, 'FAST');
+            const attributionFontSize = Math.max(28, Math.min(48, Math.round(width / 120)));
+            pdf.setTextColor(71, 85, 105);
+            pdf.setFontSize(attributionFontSize);
+            pdf.text(PUBLIC_ATTRIBUTION_TEXT, width - 64, 56, { align: 'right' });
             pdf.save(fileName);
         },
     }), [nodes, reactFlowInstance]);
@@ -393,7 +399,7 @@ const FamilyTree = forwardRef(({
                 </button>
             )}
             {isFullscreen && fullscreenOverlay && (
-                <div className="absolute inset-y-0 right-0 z-20 flex max-w-full">
+                <div className="pointer-events-none absolute inset-0 z-20">
                     {fullscreenOverlay}
                 </div>
             )}

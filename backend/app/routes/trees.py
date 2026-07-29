@@ -66,6 +66,7 @@ def serialize_tree_with_stats(tree: Tree, db: Session) -> dict:
         "user_id": tree.user_id,
         "name": tree.name,
         "share_token": tree.share_token,
+        "public_theme": tree.public_theme or "amber",
         "root_person_id": tree.root_person_id,
         "founder_person_1_id": tree.founder_person_1_id,
         "founder_person_2_id": tree.founder_person_2_id,
@@ -219,7 +220,8 @@ def create_tree(
     new_tree = Tree(
         user_id = current_user.id,
         name = tree_data.name,
-        share_token = share_token
+        share_token = share_token,
+        public_theme = tree_data.public_theme
     )
 
     db.add(new_tree)
@@ -250,13 +252,16 @@ def update_tree(
     db: Session = Depends(get_db)
 ):
     """
-    Actualizar el nombre de un árbol.
+    Actualizar los datos configurables de un árbol.
     Solo el dueño puede editarlo.
     """
 
     tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
     
-    tree.name = tree_data.name # type: ignore
+    if tree_data.name is not None:
+        tree.name = tree_data.name # type: ignore
+    if tree_data.public_theme is not None:
+        tree.public_theme = tree_data.public_theme # type: ignore
     tree.updated_at = datetime.now(UTC).replace(tzinfo=None) # type: ignore
     db.commit()
     db.refresh(tree)
