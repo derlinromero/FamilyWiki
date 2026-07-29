@@ -6,25 +6,39 @@ import {
     hasDescendantStats,
 } from '../utils/descendantStats';
 
-export const CompactDescendantStats = ({ statsSource }) => {
+export const CompactDescendantStats = ({ statsSource, size = 'default' }) => {
     if (!hasDescendantStats(statsSource)) return null;
 
+    const totalClassName = size === 'large'
+        ? 'text-3xl font-bold text-gray-800'
+        : 'text-2xl font-bold text-gray-800';
+    const visibleClassName = size === 'large'
+        ? 'text-xl text-gray-600'
+        : 'text-sm text-gray-600';
+    const hiddenClassName = size === 'large'
+        ? 'text-lg font-medium text-gray-500'
+        : 'text-xs font-medium text-gray-500';
+
     if (!statsSource.descendants_total) {
-        return <p className="text-sm text-gray-500">Sin descendientes registrados</p>;
+        return (
+            <p className={size === 'large' ? 'text-base text-gray-500' : 'text-sm text-gray-500'}>
+                Sin descendientes registrados
+            </p>
+        );
     }
 
     const summary = formatCompactGenerationSummary(statsSource);
 
     return (
         <div className="space-y-1">
-            <p className="text-2xl font-bold text-gray-800">
+            <p className={totalClassName}>
                 {formatDescendantTotal(statsSource.descendants_total)}
             </p>
             {summary.visibleText && (
-                <p className="text-sm text-gray-600">{summary.visibleText}</p>
+                <p className={visibleClassName}>{summary.visibleText}</p>
             )}
             {summary.hiddenText && (
-                <p className="text-xs font-medium text-gray-500">{summary.hiddenText}</p>
+                <p className={hiddenClassName}>{summary.hiddenText}</p>
             )}
         </div>
     );
@@ -51,7 +65,7 @@ export const DetailedDescendantStats = ({ statsSource, title = 'Descendencia' })
                 {getDescendantGenerationItems(statsSource).map((item) => (
                     <div
                         key={item.generation}
-                        className="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
+                        className="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 text-lg"
                     >
                         <span className="text-gray-700">{formatGenerationCount(item)}</span>
                     </div>

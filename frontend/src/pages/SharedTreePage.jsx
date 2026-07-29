@@ -13,6 +13,70 @@ const formatGender = (gender) => {
     return 'Sin género';
 };
 
+const SelectedPersonPanel = ({
+    selectedPersonDetails,
+    selectedStatsTitle,
+    onClose,
+}) => (
+    <>
+        <div
+            className="w-screen bg-black bg-opacity-30"
+            onClick={onClose}
+        />
+        <aside className="relative h-full w-screen max-w-md overflow-y-auto bg-white shadow-2xl">
+            <div className="p-6">
+                <div className="mb-5 flex items-start justify-between gap-4">
+                    <div>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                            Persona seleccionada
+                        </p>
+                        <h2 className="mt-1 text-2xl font-bold text-gray-900">
+                            {selectedPersonDetails.name}
+                        </h2>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+                    >
+                        Cerrar
+                    </button>
+                </div>
+
+                <div className="mb-5 flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-gray-200 bg-white">
+                        {selectedPersonDetails.photo_url ? (
+                            <img
+                                src={selectedPersonDetails.photo_url}
+                                alt={`Foto de ${selectedPersonDetails.name}`}
+                                className="h-full w-full object-cover"
+                            />
+                        ) : (
+                            <div className="flex h-full w-full items-center justify-center text-base font-semibold text-gray-700">
+                                {getInitials(selectedPersonDetails.name)}
+                            </div>
+                        )}
+                    </div>
+                    <div>
+                        <p className="text-sm font-medium text-gray-900">{selectedPersonDetails.name}</p>
+                        <p className="mt-1 text-sm text-gray-600">{formatGender(selectedPersonDetails.gender)}</p>
+                        {selectedPersonDetails.birth_date && (
+                            <p className="mt-1 text-sm text-gray-600">
+                                {formatLongBirthDate(selectedPersonDetails.birth_date)}
+                            </p>
+                        )}
+                    </div>
+                </div>
+
+                <DetailedDescendantStats
+                    statsSource={selectedPersonDetails}
+                    title={selectedStatsTitle}
+                />
+            </div>
+        </aside>
+    </>
+);
+
 const SharedTreePage = () => {
     const { shareToken } = useParams();
     const [tree, setTree] = useState(null);
@@ -53,6 +117,13 @@ const SharedTreePage = () => {
     const selectedStatsTitle = selectedPersonDetails && founderIds.includes(selectedPersonDetails.id) && founderIds.length === 2
         ? 'Descendencia del núcleo fundador'
         : 'Descendencia';
+    const selectedPersonPanel = selectedPersonDetails && (
+        <SelectedPersonPanel
+            selectedPersonDetails={selectedPersonDetails}
+            selectedStatsTitle={selectedStatsTitle}
+            onClose={() => setSelectedPerson(null)}
+        />
+    );
 
     if (loading) {
         return (
@@ -81,19 +152,19 @@ const SharedTreePage = () => {
 
     return (
         <div className="min-h-screen bg-gray-50">
-            <nav className="bg-white shadow-sm border-b-4 border-yellow-400">
+            <nav className="bg-white shadow-sm border-b-4 border-violet-400">
                 <div className="max-w-7xl mx-auto px-4 py-4">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                            <div className="text-2xl">🌳</div>
+                    <div className="grid items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
+                        <div className="hidden sm:block" aria-hidden="true" />
+                        <div className="flex items-center justify-center text-center">
                             <div>
-                                <h1 className="text-2xl font-bold text-gray-800">{tree?.name}</h1>
-                                <span className="text-sm text-gray-500">
+                                <h1 className="text-3xl font-bold text-gray-800 sm:text-4xl">{tree?.name}</h1>
+                                <span className="text-base text-gray-500">
                                     ({persons.length} {persons.length === 1 ? 'persona' : 'personas'})
                                 </span>
                             </div>
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center justify-center gap-3 sm:justify-end">
                             <div className="bg-yellow-100 border border-yellow-300 text-yellow-800 px-4 py-2 rounded-lg text-sm font-medium">
                                 👁️ Solo Lectura
                             </div>
@@ -113,11 +184,11 @@ const SharedTreePage = () => {
                 ) : (
                     <>
                         {founderIds.length > 0 && (
-                            <section className="bg-white rounded-lg shadow p-4">
-                                <p className="text-sm text-gray-500">
+                            <section className="bg-white rounded-lg shadow p-4 text-center">
+                                <p className="text-base text-gray-500">
                                     {founderIds.length === 1 ? 'Descendencia del fundador' : 'Descendencia del núcleo fundador'}
                                 </p>
-                                <CompactDescendantStats statsSource={tree} />
+                                <CompactDescendantStats statsSource={tree} size="large" />
                             </section>
                         )}
 
@@ -131,6 +202,7 @@ const SharedTreePage = () => {
                                 onPersonClick={setSelectedPerson}
                                 readOnly={true}
                                 showFullscreenControl
+                                fullscreenOverlay={selectedPersonPanel}
                             />
                         </TreeCanvasFrame>
                     </>
@@ -139,61 +211,7 @@ const SharedTreePage = () => {
 
             {selectedPersonDetails && (
                 <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
-                    <div
-                        className="w-screen bg-black bg-opacity-30"
-                        onClick={() => setSelectedPerson(null)}
-                    />
-                    <aside className="relative h-full w-screen max-w-md overflow-y-auto bg-white shadow-2xl">
-                        <div className="p-6">
-                            <div className="mb-5 flex items-start justify-between gap-4">
-                                <div>
-                                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                                        Persona seleccionada
-                                    </p>
-                                    <h2 className="mt-1 text-2xl font-bold text-gray-900">
-                                        {selectedPersonDetails.name}
-                                    </h2>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedPerson(null)}
-                                    className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
-                                >
-                                    Cerrar
-                                </button>
-                            </div>
-
-                            <div className="mb-5 flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-                                <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-gray-200 bg-white">
-                                    {selectedPersonDetails.photo_url ? (
-                                        <img
-                                            src={selectedPersonDetails.photo_url}
-                                            alt={`Foto de ${selectedPersonDetails.name}`}
-                                            className="h-full w-full object-cover"
-                                        />
-                                    ) : (
-                                        <div className="flex h-full w-full items-center justify-center text-base font-semibold text-gray-700">
-                                            {getInitials(selectedPersonDetails.name)}
-                                        </div>
-                                    )}
-                                </div>
-                                <div>
-                                    <p className="text-sm font-medium text-gray-900">{selectedPersonDetails.name}</p>
-                                    <p className="mt-1 text-sm text-gray-600">{formatGender(selectedPersonDetails.gender)}</p>
-                                    {selectedPersonDetails.birth_date && (
-                                        <p className="mt-1 text-sm text-gray-600">
-                                            {formatLongBirthDate(selectedPersonDetails.birth_date)}
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-
-                            <DetailedDescendantStats
-                                statsSource={selectedPersonDetails}
-                                title={selectedStatsTitle}
-                            />
-                        </div>
-                    </aside>
+                    {selectedPersonPanel}
                 </div>
             )}
         </div>
