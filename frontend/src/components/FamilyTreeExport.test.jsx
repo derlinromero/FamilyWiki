@@ -37,7 +37,7 @@ vi.mock('@xyflow/react', async () => {
             Left: 'left',
             Right: 'right',
         },
-        ReactFlow: ({ children, nodes = [], nodeTypes = {}, onInit }) => {
+        ReactFlow: ({ children, nodes = [], edges = [], nodeTypes = {}, edgeTypes = {}, onInit }) => {
             React.useEffect(() => {
                 onInit({
                     getNodesBounds: () => ({ width: 400, height: 300 }),
@@ -47,15 +47,33 @@ vi.mock('@xyflow/react', async () => {
 
             return (
                 <div>
-                    <div className="react-flow__viewport" />
-                    {nodes.map((node) => {
-                        const NodeComponent = nodeTypes[node.type];
-                        return NodeComponent ? (
-                            <div key={node.id} data-testid={`flow-node-${node.id}`}>
-                                <NodeComponent data={node.data} />
-                            </div>
-                        ) : null;
-                    })}
+                    <div className="react-flow__viewport">
+                        <svg>
+                            {edges.map((edge) => {
+                                const EdgeComponent = edgeTypes[edge.type];
+                                return EdgeComponent ? (
+                                    <EdgeComponent
+                                        key={edge.id}
+                                        id={edge.id}
+                                        sourceX={0}
+                                        sourceY={0}
+                                        targetX={100}
+                                        targetY={100}
+                                        data={edge.data}
+                                        style={edge.style}
+                                    />
+                                ) : null;
+                            })}
+                        </svg>
+                        {nodes.map((node) => {
+                            const NodeComponent = nodeTypes[node.type];
+                            return NodeComponent ? (
+                                <div key={node.id} data-testid={`flow-node-${node.id}`}>
+                                    <NodeComponent data={node.data} />
+                                </div>
+                            ) : null;
+                        })}
+                    </div>
                     {children}
                 </div>
             );
@@ -70,13 +88,21 @@ describe('FamilyTree PDF export', () => {
     it('adds the public attribution to exported PDFs', async () => {
         const ref = createRef();
 
+        toPng.mockImplementationOnce((element) => {
+            expect(element.textContent).not.toContain('Agregar hijo');
+            expect(element.querySelector('path.react-flow__edge-path')).toBeTruthy();
+            return Promise.resolve('data:image/png;base64,test');
+        });
+
         render(
             <FamilyTree
                 ref={ref}
                 persons={[
                     { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+                    { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [1] },
                 ]}
                 founderIds={[1]}
+                onAddChildClick={vi.fn()}
             />
         );
 
@@ -99,11 +125,11 @@ describe('FamilyTree PDF export', () => {
             })
         );
         expect(pdfMocks.setFontSize).toHaveBeenCalledWith(expect.any(Number));
-        expect(pdfMocks.setFontSize.mock.calls.at(-1)[0]).toBeGreaterThanOrEqual(28);
+        expect(pdfMocks.setFontSize.mock.calls.at(-1)[0]).toBeGreaterThanOrEqual(42);
         expect(pdfMocks.text).toHaveBeenCalledWith(
             PUBLIC_ATTRIBUTION_TEXT,
             expect.any(Number),
-            56,
+            80,
             { align: 'right' }
         );
         expect(pdfMocks.save).toHaveBeenCalledWith('tree.pdf');
