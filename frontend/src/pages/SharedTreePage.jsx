@@ -252,7 +252,6 @@ const SharedTreePage = () => {
     );
     const fullscreenOverlay = (
         <>
-            <PublicAttribution variant="overlay" />
             {selectedPersonPanel && (
                 <div className="pointer-events-auto absolute inset-y-0 right-0 z-40 flex max-w-full">
                     {selectedPersonPanel}
@@ -308,9 +307,9 @@ const SharedTreePage = () => {
     }
 
     return (
-        <div className="min-h-screen bg-gray-50">
-            <nav className={`bg-white shadow-sm border-b-4 ${theme.public.navBorder}`}>
-                <div className="max-w-7xl mx-auto px-4 py-4">
+        <div className="min-h-screen overflow-x-hidden bg-gray-50">
+            <nav className={`relative bg-white shadow-sm border-b-4 ${theme.public.navBorder}`}>
+                <div className="mx-auto max-w-7xl px-4 py-4">
                     <div className="grid items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
                         <div className="hidden sm:block" aria-hidden="true" />
                         <div className="flex items-center justify-center text-center">
@@ -321,8 +320,8 @@ const SharedTreePage = () => {
                                 </span>
                             </div>
                         </div>
-                        <div className="flex items-center justify-center gap-3 sm:justify-end">
-                            <PublicAttribution />
+                        <div className="flex items-center justify-center gap-3 sm:absolute sm:right-2 sm:top-1/2 sm:-translate-y-1/2">
+                            <PublicAttribution variant="compact" />
                         </div>
                     </div>
                 </div>

@@ -694,7 +694,7 @@ const BranchPage = () => {
                                 <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Rama publicada</p>
                                 <h1 className="text-lg font-semibold text-stone-950">{branch.root_person.name}</h1>
                             </div>
-                            <PublicAttribution />
+                            <PublicAttribution variant="micro" />
                         </div>
                     </header>
                     {previewGraph && (
@@ -727,7 +727,7 @@ const BranchPage = () => {
                             </h1>
                             <p className="mt-1 text-sm text-stone-500">Árbol: {branch.tree_name}</p>
                         </div>
-                        <PublicAttribution />
+                        <PublicAttribution variant="micro" />
                     </div>
                 </header>
 

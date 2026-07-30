@@ -572,10 +572,10 @@ const FamilyTree = forwardRef(({
             });
 
             pdf.addImage(dataUrl, 'PNG', 0, 0, width, height, undefined, 'FAST');
-            const attributionFontSize = Math.max(42, Math.min(72, Math.round(width / 90)));
+            const attributionFontSize = Math.max(20, Math.min(36, Math.round(width / 180)));
             pdf.setTextColor(71, 85, 105);
             pdf.setFontSize(attributionFontSize);
-            pdf.text(PUBLIC_ATTRIBUTION_TEXT, width - 72, 80, { align: 'right' });
+            pdf.text(PUBLIC_ATTRIBUTION_TEXT, width - 40, 48, { align: 'right' });
             pdf.save(fileName);
         },
     }), [edges, exportNodes, nodes, reactFlowInstance]);
