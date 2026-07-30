@@ -475,7 +475,17 @@ export const buildFamilyGraph = ({
         const childIds = familyGroup.childIds.filter((childId) => positionByPersonId[childId]);
 
         if (parentIds.length === 1) {
-            childIds.forEach((childId) => {
+            const parentCenterX = getNodeCenterX(parentIds[0]);
+            const childCenterXs = childIds.map((childId) => getNodeCenterX(childId));
+            const familyMinX = Math.min(...childCenterXs);
+            const familyMaxX = Math.max(...childCenterXs);
+            const familyBarChildIndex = childCenterXs.reduce((closestIndex, childCenterX, childIndex) => (
+                Math.abs(childCenterX - parentCenterX) < Math.abs(childCenterXs[closestIndex] - parentCenterX)
+                    ? childIndex
+                    : closestIndex
+            ), 0);
+
+            childIds.forEach((childId, childIndex) => {
                 edges.push({
                     id: `edge-${parentIds[0]}-${childId}`,
                     source: parentIds[0].toString(),
@@ -483,6 +493,15 @@ export const buildFamilyGraph = ({
                     sourceHandle: 'children',
                     targetHandle: 'parents',
                     type: 'genealogy',
+                    data: {
+                        role: 'family-child',
+                        familyKey: familyGroup.key,
+                        siblingCount: childIds.length,
+                        siblingIndex: childIndex,
+                        drawFamilyBar: childIndex === familyBarChildIndex,
+                        familyMinOffsetX: familyMinX - childCenterXs[childIndex],
+                        familyMaxOffsetX: familyMaxX - childCenterXs[childIndex],
+                    },
                     style: { stroke: '#94a3b8', strokeWidth: 2 },
                 });
             });
@@ -532,7 +551,17 @@ export const buildFamilyGraph = ({
                 });
             }
 
-            childIds.forEach((childId) => {
+            const childCenterXs = childIds.map((childId) => getNodeCenterX(childId));
+            const familyMinX = Math.min(...childCenterXs);
+            const familyMaxX = Math.max(...childCenterXs);
+            const unionCenter = unionCenterByKey[unionKey];
+            const familyBarChildIndex = childCenterXs.reduce((closestIndex, childCenterX, childIndex) => (
+                Math.abs(childCenterX - unionCenter.x) < Math.abs(childCenterXs[closestIndex] - unionCenter.x)
+                    ? childIndex
+                    : closestIndex
+            ), 0);
+
+            childIds.forEach((childId, childIndex) => {
                 edges.push({
                     id: `edge-${unionId}-${childId}`,
                     source: unionId,
@@ -540,7 +569,15 @@ export const buildFamilyGraph = ({
                     sourceHandle: 'children',
                     targetHandle: 'parents',
                     type: 'genealogy',
-                    data: { role: 'family-child' },
+                    data: {
+                        role: 'family-child',
+                        familyKey: unionKey,
+                        siblingCount: childIds.length,
+                        siblingIndex: childIndex,
+                        drawFamilyBar: childIndex === familyBarChildIndex,
+                        familyMinOffsetX: familyMinX - childCenterXs[childIndex],
+                        familyMaxOffsetX: familyMaxX - childCenterXs[childIndex],
+                    },
                     style: { stroke: '#64748b', strokeWidth: 2 },
                 });
             });

@@ -125,11 +125,12 @@ describe('FamilyTree PDF export', () => {
             })
         );
         expect(pdfMocks.setFontSize).toHaveBeenCalledWith(expect.any(Number));
-        expect(pdfMocks.setFontSize.mock.calls.at(-1)[0]).toBeGreaterThanOrEqual(42);
+        expect(pdfMocks.setFontSize.mock.calls.at(-1)[0]).toBeGreaterThanOrEqual(20);
+        expect(pdfMocks.setFontSize.mock.calls.at(-1)[0]).toBeLessThanOrEqual(36);
         expect(pdfMocks.text).toHaveBeenCalledWith(
             PUBLIC_ATTRIBUTION_TEXT,
             expect.any(Number),
-            80,
+            48,
             { align: 'right' }
         );
         expect(pdfMocks.save).toHaveBeenCalledWith('tree.pdf');

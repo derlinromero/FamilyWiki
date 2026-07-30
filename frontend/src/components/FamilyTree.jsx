@@ -190,6 +190,31 @@ const GenealogyEdge = ({ id, sourceX, sourceY, targetX, targetY, data = {}, styl
             `H ${targetX}`,
             `V ${targetY}`,
         ].join(' ');
+    } else if (data.role === 'family-child' && data.siblingCount > 1) {
+        const verticalGap = Math.max(targetY - sourceY, 0);
+        const preferredBarY = sourceY + Math.max(34, Math.min(verticalGap / 2, 76));
+        const barY = verticalGap > 24
+            ? Math.min(preferredBarY, targetY - 18)
+            : sourceY + verticalGap / 2;
+        const minX = targetX + (data.familyMinOffsetX ?? 0);
+        const maxX = targetX + (data.familyMaxOffsetX ?? 0);
+        const jointOverlap = 2;
+        const familyBarPath = data.drawFamilyBar
+            ? [
+                `M ${sourceX} ${sourceY}`,
+                `V ${barY}`,
+                `H ${minX}`,
+                `H ${maxX}`,
+                `M ${targetX} ${barY - jointOverlap}`,
+                `V ${barY}`,
+            ].join(' ')
+            : '';
+
+        edgePath = [
+            familyBarPath,
+            `M ${targetX} ${barY}`,
+            `V ${targetY}`,
+        ].filter(Boolean).join(' ');
     } else {
         const verticalGap = Math.max(targetY - sourceY, 0);
         const preferredMidY = sourceY + Math.max(44, Math.min(verticalGap / 2, 96));
@@ -212,7 +237,7 @@ const GenealogyEdge = ({ id, sourceX, sourceY, targetX, targetY, data = {}, styl
             fill="none"
             stroke={style.stroke || '#64748b'}
             strokeWidth={style.strokeWidth || 2}
-            strokeLinecap="round"
+            strokeLinecap="butt"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
             className="react-flow__edge-path"
@@ -252,7 +277,9 @@ const getNodeBox = (viewportElement, node) => {
 
 const getExportEdgePoint = (box, handle, fallbackRole) => {
     if (fallbackRole === 'union') {
-        return { x: box.x, y: box.y };
+        if (handle === 'parents') return { x: box.centerX, y: box.y };
+        if (handle === 'children') return { x: box.centerX, y: box.y + box.height };
+        return { x: box.centerX, y: box.centerY };
     }
     if (handle === 'parents') return { x: box.centerX, y: box.y };
     if (handle === 'children') return { x: box.centerX, y: box.y + box.height };
@@ -268,6 +295,33 @@ const buildExportEdgePath = (edge, sourcePoint, targetPoint) => {
             `H ${targetPoint.x}`,
             `V ${targetPoint.y}`,
         ].join(' ');
+    }
+
+    if (edge.data?.role === 'family-child' && edge.data.siblingCount > 1) {
+        const verticalGap = Math.max(targetPoint.y - sourcePoint.y, 0);
+        const preferredBarY = sourcePoint.y + Math.max(34, Math.min(verticalGap / 2, 76));
+        const barY = verticalGap > 24
+            ? Math.min(preferredBarY, targetPoint.y - 18)
+            : sourcePoint.y + verticalGap / 2;
+        const minX = targetPoint.x + (edge.data.familyMinOffsetX ?? 0);
+        const maxX = targetPoint.x + (edge.data.familyMaxOffsetX ?? 0);
+        const jointOverlap = 2;
+        const familyBarPath = edge.data.drawFamilyBar
+            ? [
+                `M ${sourcePoint.x} ${sourcePoint.y}`,
+                `V ${barY}`,
+                `H ${minX}`,
+                `H ${maxX}`,
+                `M ${targetPoint.x} ${barY - jointOverlap}`,
+                `V ${barY}`,
+            ].join(' ')
+            : '';
+
+        return [
+            familyBarPath,
+            `M ${targetPoint.x} ${barY}`,
+            `V ${targetPoint.y}`,
+        ].filter(Boolean).join(' ');
     }
 
     const verticalGap = Math.max(targetPoint.y - sourcePoint.y, 0);
@@ -518,10 +572,10 @@ const FamilyTree = forwardRef(({
             });
 
             pdf.addImage(dataUrl, 'PNG', 0, 0, width, height, undefined, 'FAST');
-            const attributionFontSize = Math.max(42, Math.min(72, Math.round(width / 90)));
+            const attributionFontSize = Math.max(20, Math.min(36, Math.round(width / 180)));
             pdf.setTextColor(71, 85, 105);
             pdf.setFontSize(attributionFontSize);
-            pdf.text(PUBLIC_ATTRIBUTION_TEXT, width - 72, 80, { align: 'right' });
+            pdf.text(PUBLIC_ATTRIBUTION_TEXT, width - 40, 48, { align: 'right' });
             pdf.save(fileName);
         },
     }), [edges, exportNodes, nodes, reactFlowInstance]);

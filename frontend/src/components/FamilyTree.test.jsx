@@ -77,6 +77,47 @@ describe('buildFamilyGraph', () => {
         );
     });
 
+    it('marks only one two-parent child edge as the shared family bar', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'Carlos', gender: 'male', progenitor_ids: [1, 2] },
+            { id: 4, name: 'Marta', gender: 'female', progenitor_ids: [1, 2] },
+            { id: 5, name: 'Nora', gender: 'female', progenitor_ids: [1, 2] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+        const familyChildEdges = graph.edges
+            .filter((edge) => edge.source === 'union-1-2' && edge.data?.role === 'family-child')
+            .sort((first, second) => first.data.siblingIndex - second.data.siblingIndex);
+
+        expect(familyChildEdges).toHaveLength(3);
+        expect(familyChildEdges.map((edge) => edge.data.drawFamilyBar)).toEqual([false, true, false]);
+        familyChildEdges.forEach((edge) => {
+            expect(edge.data.familyKey).toBe('1-2');
+            expect(edge.data.siblingCount).toBe(3);
+            expect(edge.data.familyMinOffsetX).toBeLessThanOrEqual(0);
+            expect(edge.data.familyMaxOffsetX).toBeGreaterThanOrEqual(0);
+        });
+    });
+
+    it('positions the invisible union node around the calculated family center', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Luis', gender: 'male', progenitor_ids: [] },
+            { id: 3, name: 'Carlos', gender: 'male', progenitor_ids: [1, 2] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1, 2] });
+        const unionNode = graph.nodes.find((node) => node.id === 'union-1-2');
+        const anaNode = graph.nodes.find((node) => node.id === '1');
+        const luisNode = graph.nodes.find((node) => node.id === '2');
+        const getCenterX = (node) => node.position.x + node.data.width / 2;
+        const parentCenterX = (getCenterX(anaNode) + getCenterX(luisNode)) / 2;
+
+        expect(unionNode.position.x).toBe(parentCenterX);
+    });
+
     it('uses a direct edge when a person has one progenitor', () => {
         const persons = [
             { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
@@ -91,6 +132,29 @@ describe('buildFamilyGraph', () => {
                 expect.objectContaining({ source: '1', target: '2' }),
             ])
         );
+    });
+
+    it('uses a shared family bar for one progenitor with several children', () => {
+        const persons = [
+            { id: 1, name: 'Ana', gender: 'female', progenitor_ids: [] },
+            { id: 2, name: 'Carlos', gender: 'male', progenitor_ids: [1] },
+            { id: 3, name: 'Maria', gender: 'female', progenitor_ids: [1] },
+            { id: 4, name: 'Nora', gender: 'female', progenitor_ids: [1] },
+        ];
+
+        const graph = buildFamilyGraph({ persons, founderIds: [1] });
+        const familyChildEdges = graph.edges
+            .filter((edge) => edge.source === '1' && edge.data?.role === 'family-child')
+            .sort((first, second) => first.data.siblingIndex - second.data.siblingIndex);
+
+        expect(familyChildEdges).toHaveLength(3);
+        expect(familyChildEdges.map((edge) => edge.data.drawFamilyBar)).toEqual([false, true, false]);
+        familyChildEdges.forEach((edge) => {
+            expect(edge.data.familyKey).toBe('1');
+            expect(edge.data.siblingCount).toBe(3);
+            expect(edge.data.familyMinOffsetX).toBeLessThanOrEqual(0);
+            expect(edge.data.familyMaxOffsetX).toBeGreaterThanOrEqual(0);
+        });
     });
 
     it('centers an only child below their progenitor', () => {
