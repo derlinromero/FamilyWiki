@@ -1,4 +1,4 @@
-export const PUBLIC_ATTRIBUTION_TEXT = 'Desarrollado con cariño por Derlin Romero';
+export const PUBLIC_ATTRIBUTION_TEXT = 'Desarrollado por Derlin Romero';
 
 const VARIANT_CLASS_NAMES = {
     inline: 'inline-flex border-stone-200 bg-white/90 text-stone-700 shadow-sm',
