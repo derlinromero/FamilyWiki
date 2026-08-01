@@ -96,7 +96,7 @@ class V2GenealogyModelTests(unittest.TestCase):
         response = self.client.put(f"/trees/{tree['id']}", json={"public_theme": "rose"})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["public_theme"], "rose")
-        self.assertEqual(response.json()["name"], "V2 Tree")
+        self.assertEqual(response.json()["name"], "Familia V2 Tree")
 
         shared_response = self.client.get(f"/share/{tree['share_token']}")
         self.assertEqual(shared_response.status_code, 200, shared_response.text)
@@ -104,6 +104,22 @@ class V2GenealogyModelTests(unittest.TestCase):
 
         invalid_response = self.client.put(f"/trees/{tree['id']}", json={"public_theme": "neon"})
         self.assertEqual(invalid_response.status_code, 422, invalid_response.text)
+
+    def test_tree_name_is_normalized_with_family_prefix_on_create_and_update(self):
+        response = self.client.post("/trees", json={"name": "Romero Ramírez"})
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["name"], "Familia Romero Ramírez")
+
+        lowercase_response = self.client.post("/trees", json={"name": "familia González"})
+        self.assertEqual(lowercase_response.status_code, 201, lowercase_response.text)
+        self.assertEqual(lowercase_response.json()["name"], "Familia González")
+
+        update_response = self.client.put(
+            f"/trees/{response.json()['id']}",
+            json={"name": "Enríquez"},
+        )
+        self.assertEqual(update_response.status_code, 200, update_response.text)
+        self.assertEqual(update_response.json()["name"], "Familia Enríquez")
 
     def test_tree_descendant_stats_count_all_generations_without_duplicates(self):
         tree = self.create_tree()

@@ -83,6 +83,12 @@ def sanitize_export_filename(name: str) -> str:
     return cleaned.strip("._") or "arbol"
 
 
+def normalize_tree_name(name: str) -> str:
+    stripped_name = name.strip()
+    without_family_prefix = re.sub(r"^familia\b\s*", "", stripped_name, flags=re.IGNORECASE).strip()
+    return f"Familia {without_family_prefix}" if without_family_prefix else "Familia"
+
+
 def format_generation_label(generation: int, count: int) -> str:
     if generation == 1:
         return "hijo" if count == 1 else "hijos"
@@ -219,7 +225,7 @@ def create_tree(
 
     new_tree = Tree(
         user_id = current_user.id,
-        name = tree_data.name,
+        name = normalize_tree_name(tree_data.name),
         share_token = share_token,
         public_theme = tree_data.public_theme
     )
@@ -259,7 +265,7 @@ def update_tree(
     tree = get_owned_tree_or_404(tree_id, current_user.id, db) # type: ignore
     
     if tree_data.name is not None:
-        tree.name = tree_data.name # type: ignore
+        tree.name = normalize_tree_name(tree_data.name) # type: ignore
     if tree_data.public_theme is not None:
         tree.public_theme = tree_data.public_theme # type: ignore
     tree.updated_at = datetime.now(UTC).replace(tzinfo=None) # type: ignore

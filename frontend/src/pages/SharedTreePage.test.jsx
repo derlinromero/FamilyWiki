@@ -66,7 +66,7 @@ describe('SharedTreePage', () => {
 
         renderSharedTreePage();
 
-        expect(await screen.findByRole('heading', { name: 'La historia de la familia Compartida' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: /La historia de la familia:\s*Compartida/ })).toBeInTheDocument();
         expect(screen.getByRole('main')).toHaveClass('bg-gradient-to-br', 'from-rose-200', 'via-rose-50', 'to-pink-200');
         expect(screen.getByText('Un recorrido por nuestras raíces, recuerdos y generaciones.')).toBeInTheDocument();
         expect(screen.getByText('Núcleo fundador')).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe('SharedTreePage', () => {
 
         expect(await screen.findByRole('heading', { name: 'Familia Compartida' })).toBeInTheDocument();
         await waitFor(() => {
-            expect(screen.queryByRole('heading', { name: 'La historia de la familia Compartida' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('heading', { name: /La historia de la familia:\s*Compartida/ })).not.toBeInTheDocument();
         });
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('3 personas · 2 fundadores · solo lectura');
         expect(screen.getByTestId('shared-family-tree')).toHaveTextContent('fullscreen disponible');

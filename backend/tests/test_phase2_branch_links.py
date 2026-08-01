@@ -110,7 +110,7 @@ class Phase2BranchLinksTests(unittest.TestCase):
             {
                 "token": second_payload["token"],
                 "status": "draft",
-                "tree_name": "Tree Test",
+                "tree_name": "Familia Tree Test",
                 "root_person": {
                     "id": child["id"],
                     "name": "Hijo",

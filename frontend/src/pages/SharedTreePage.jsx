@@ -114,9 +114,9 @@ const FounderNamePlate = ({ founderNames, hasFounderPhoto, theme }) => (
     </div>
 );
 
-const formatWelcomeTreeName = (treeName) => (
+const formatWelcomeFamilyName = (treeName) => (
     treeName
-        ? treeName.replace(/\bFamilia\b/g, 'familia')
+        ? treeName.replace(/^familia\b\s*/i, '').trim() || treeName
         : 'este árbol familiar'
 );
 
@@ -131,7 +131,7 @@ const SharedTreeWelcome = ({
     const founderLabel = founderPeople.length === 1 ? 'Fundador/a' : 'Núcleo fundador';
     const hasFounderPhoto = founderPeople.some((person) => person.photo_url);
     const founderNames = formatFounderNames(founderPeople);
-    const displayTreeName = formatWelcomeTreeName(treeName);
+    const displayFamilyName = formatWelcomeFamilyName(treeName);
 
     return (
         <main
@@ -146,7 +146,8 @@ const SharedTreeWelcome = ({
                 <div className={`relative mx-auto grid w-full max-w-6xl items-center gap-12 transition-all duration-500 ease-out motion-reduce:transition-none lg:grid-cols-[1.1fr_0.9fr] ${isLeaving ? 'translate-y-3' : 'translate-y-0'}`}>
                     <div className="max-w-3xl">
                         <h1 className="text-5xl font-bold leading-tight text-stone-950 sm:text-6xl lg:text-7xl">
-                            La historia de la {displayTreeName}
+                            La historia de la familia:
+                            <span className="block">{displayFamilyName}</span>
                         </h1>
                         <p className="mt-6 max-w-2xl text-xl leading-8 text-stone-700">
                             Un recorrido por nuestras raíces, recuerdos y generaciones.
