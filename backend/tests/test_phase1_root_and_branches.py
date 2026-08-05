@@ -219,7 +219,7 @@ class Phase1RootAndBranchesTests(unittest.TestCase):
             "  - Clara\n"
             "- Beto",
         )
-        self.assertIn('attachment; filename="Arbol_Exportable.txt"', response.headers["content-disposition"])
+        self.assertIn('attachment; filename="Familia_Arbol_Exportable.txt"', response.headers["content-disposition"])
 
     def test_export_tree_as_text_uses_two_founder_nucleus(self):
         tree = self.create_tree("Núcleo Exportable")

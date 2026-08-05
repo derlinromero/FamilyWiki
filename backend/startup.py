@@ -52,10 +52,12 @@ def ensure_database_schema(engine):
 
 def exec_uvicorn():
     """Reemplaza el proceso actual con Uvicorn."""
+    host = os.getenv("HOST", "0.0.0.0")
+    port = os.getenv("PORT", "8000")
     print("[startup] Iniciando Uvicorn...")
     sys.stdout.flush()
     sys.stderr.flush()
-    os.execvp("uvicorn", ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"])
+    os.execvp("uvicorn", ["uvicorn", "main:app", "--host", host, "--port", port])
 
 
 def main():
