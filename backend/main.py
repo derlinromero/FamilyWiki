@@ -43,3 +43,8 @@ app.include_router(branches.router)
 @app.get("/")
 def root():
     return {"message": "Family Tree API", "version": "1.0.0"}
+
+
+@app.get("/healthz", tags=["Health"])
+def healthz():
+    return {"status": "ok"}

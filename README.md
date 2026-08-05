@@ -16,6 +16,7 @@ Creador de árboles genealógicos interactivos. Diseña, visualiza y comparte la
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md): Lista los requerimientos funcionales, no funcionales y restricciones del dominio.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Describe la arquitectura general del sistema, sus capas y flujos principales.
 - [docs/STARTUP_SHEET.md](docs/STARTUP_SHEET.md): Sirve como hoja rápida de arranque para levantar y probar el proyecto.
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): Checklist para desplegar frontend en Vercel y backend en Render.
 
 ## Tech Stack
 
