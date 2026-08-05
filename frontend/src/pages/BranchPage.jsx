@@ -689,12 +689,12 @@ const BranchPage = () => {
             <div className="min-h-screen bg-stone-100 text-stone-900">
                 <main className="mx-auto flex min-h-screen max-w-6xl flex-col px-3 py-4 sm:px-6">
                     <header className="mb-3 rounded-lg border border-stone-200 bg-white px-4 py-3 shadow-sm">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                            <div>
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
                                 <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Rama publicada</p>
-                                <h1 className="text-lg font-semibold text-stone-950">{branch.root_person.name}</h1>
+                                <h1 className="break-words text-lg font-semibold text-stone-950">{branch.root_person.name}</h1>
                             </div>
-                            <PublicAttribution variant="micro" />
+                            <PublicAttribution variant="micro" className="w-fit shrink-0 sm:px-2 sm:py-1 sm:text-[10px] sm:text-stone-600" />
                         </div>
                     </header>
                     {previewGraph && (
@@ -719,15 +719,15 @@ const BranchPage = () => {
         <div className="min-h-screen bg-stone-100 text-stone-900">
             <main className="mx-auto max-w-6xl px-3 py-4 sm:px-6 lg:py-8">
                 <header className="mb-4 rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div>
+                    <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
                             <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Rama familiar</p>
-                            <h1 className="mt-1 text-xl font-semibold text-stone-950 sm:text-2xl">
+                            <h1 className="mt-1 break-words text-xl font-semibold text-stone-950 sm:text-2xl">
                                 Familia de {branch.root_person.name}
                             </h1>
                             <p className="mt-1 text-sm text-stone-500">Árbol: {branch.tree_name}</p>
                         </div>
-                        <PublicAttribution variant="micro" />
+                        <PublicAttribution variant="micro" className="w-fit shrink-0 sm:px-2 sm:py-1 sm:text-[10px] sm:text-stone-600" />
                     </div>
                 </header>
 
