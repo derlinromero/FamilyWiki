@@ -1,0 +1,39 @@
+# ========================
+# Variables de Entorno
+# ========================
+.env
+
+# ========================
+# Backend (Python/FastAPI)
+# ========================
+**/__pycache__/
+backend/venv
+
+# ========================
+# Frontend (React)
+# ========================
+frontend/node_modules
+frontend/dist
+frontend/.env
+
+# ========================
+# IDE
+# ========================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+*.sublime-project
+
+# ========================
+# Tooling local
+# ========================
+.codex/
+.opencode/
