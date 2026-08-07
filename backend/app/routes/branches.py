@@ -555,7 +555,7 @@ def save_branch_draft(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="La rama asociada a este link ya no está disponible",
         )
-    _validate_branch_draft_payload(payload, root_person)
+    _validate_branch_draft_payload(payload, root_person, validate_photo_urls=False)
 
     existing_draft_person_ids = [draft_person.id for draft_person in branch_link.draft_persons]
     db.query(BranchDraftRelationship).filter(

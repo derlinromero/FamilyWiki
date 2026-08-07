@@ -18,11 +18,22 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../services/api', () => apiMocks);
 
 vi.mock('../components/PhotoUploader', () => ({
-    default: ({ name, photoUrl, helperText }) => (
+    default: ({ name, photoUrl, helperText, removePhoto, onPhotoChange }) => (
         <div data-testid="photo-uploader">
             <span>{name}</span>
             <span>{photoUrl || 'sin-foto'}</span>
             <span>{helperText}</span>
+            {photoUrl && (
+                <button
+                    type="button"
+                    onClick={async () => {
+                        const response = await removePhoto();
+                        onPhotoChange(response.data.photo_url || null);
+                    }}
+                >
+                    Quitar foto mock
+                </button>
+            )}
         </div>
     ),
 }));
@@ -276,6 +287,40 @@ describe('BranchPage collaborative UX', () => {
 
         await screen.findByText('Rama publicada');
         expect(screen.getByText(PUBLIC_ATTRIBUTION_TEXT)).toBeInTheDocument();
+        vi.useFakeTimers();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1500);
+        });
+        vi.useRealTimers();
+
+        expect(apiMocks.saveBranchDraft).not.toHaveBeenCalled();
+    });
+
+    it('removes a draft photo without triggering a full draft autosave', async () => {
+        const draft = {
+            persons: [{
+                local_key: 'child-1',
+                name: 'Ana Pérez',
+                gender: 'female',
+                birth_date: '2010-05-10',
+                photo_url: 'https://media-staging.example.test/branches/1/draft-persons/child-1/photos/a.jpg',
+                photo_unavailable: false,
+            }],
+            relationships: [{ parent_key: null, child_key: 'child-1' }],
+        };
+        apiMocks.getPublicBranch.mockResolvedValue({ data: branchResponse({ token: 'token-remove-photo', draft }) });
+        apiMocks.removeBranchDraftPhoto.mockResolvedValue({ data: { photo_url: null } });
+
+        renderBranchPage('token-remove-photo');
+
+        fireEvent.click(await screen.findByRole('button', { name: /Ana Pérez.*Listo/s }));
+        fireEvent.click(screen.getByRole('button', { name: 'Quitar foto mock' }));
+
+        await waitFor(() => {
+            expect(apiMocks.removeBranchDraftPhoto).toHaveBeenCalledWith('token-remove-photo', 'child-1');
+        });
+        expect(await screen.findByTestId('photo-uploader')).toHaveTextContent('sin-foto');
+
         vi.useFakeTimers();
         await act(async () => {
             await vi.advanceTimersByTimeAsync(1500);

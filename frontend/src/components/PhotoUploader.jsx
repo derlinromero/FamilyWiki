@@ -4,6 +4,7 @@ import Cropper from 'react-easy-crop';
 import {
     FINAL_PHOTO_TYPE,
     createCroppedPhotoBlob,
+    formatPhotoFileDetails,
     getInitials,
     validateOriginalPhoto,
 } from '../utils/photos';
@@ -21,7 +22,7 @@ const uploadPhotoBlob = async ({ blob, requestUpload, commitPhoto }) => {
     });
 
     if (!uploadResult.ok) {
-        throw new Error('No se pudo subir la foto a Cloudflare R2.');
+        throw new Error(`Etapa: subida a Cloudflare R2. PUT falló con HTTP ${uploadResult.status} ${uploadResult.statusText || ''}.`);
     }
 
     const commitResponse = await commitPhoto(uploadData.photo_url);
@@ -30,8 +31,24 @@ const uploadPhotoBlob = async ({ blob, requestUpload, commitPhoto }) => {
 
 const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.addEventListener('load', () => resolve(reader.result));
-    reader.addEventListener('error', () => reject(new Error('No se pudo leer la imagen.')));
+    const fileDetails = formatPhotoFileDetails(file);
+    reader.addEventListener('load', () => {
+        if (typeof reader.result !== 'string' || !reader.result.startsWith('data:')) {
+            reject(new Error(`Etapa: FileReader.readAsDataURL. El navegador leyó el archivo, pero no devolvió un data URL válido. Detalles: ${fileDetails}.`));
+            return;
+        }
+        resolve(reader.result);
+    });
+    reader.addEventListener('error', () => {
+        const nativeError = reader.error;
+        const nativeMessage = nativeError
+            ? `${nativeError.name || 'Error'}: ${nativeError.message || 'sin mensaje'}`
+            : 'sin detalle nativo';
+        reject(new Error(`Etapa: FileReader.readAsDataURL. El navegador no pudo leer el archivo seleccionado. Detalles: ${fileDetails}. Error navegador: ${nativeMessage}.`));
+    });
+    reader.addEventListener('abort', () => {
+        reject(new Error(`Etapa: FileReader.readAsDataURL. La lectura del archivo fue cancelada por el navegador. Detalles: ${fileDetails}.`));
+    });
     reader.readAsDataURL(file);
 });
 
@@ -52,6 +69,7 @@ const PhotoUploader = ({
     const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [selectedFileDetails, setSelectedFileDetails] = useState('');
     const initials = useMemo(() => getInitials(name), [name]);
 
     const openFileDialog = () => {
@@ -62,9 +80,11 @@ const PhotoUploader = ({
 
     const handleFileChange = async (event) => {
         const file = event.target.files?.[0];
-        event.target.value = '';
+        const fileDetails = formatPhotoFileDetails(file);
+        setSelectedFileDetails(fileDetails);
         const validationError = validateOriginalPhoto(file);
         if (validationError) {
+            event.target.value = '';
             setError(validationError);
             return;
         }
@@ -79,6 +99,7 @@ const PhotoUploader = ({
             setImageSrc('');
             setError(readError.message || 'No se pudo leer la imagen.');
         } finally {
+            event.target.value = '';
             setBusy(false);
         }
     };
@@ -90,6 +111,7 @@ const PhotoUploader = ({
     const handleCancelCrop = () => {
         setImageSrc('');
         setError('');
+        setSelectedFileDetails('');
     };
 
     const handleSaveCrop = async () => {
@@ -97,7 +119,7 @@ const PhotoUploader = ({
         setBusy(true);
         setError('');
         try {
-            const blob = await createCroppedPhotoBlob(imageSrc, croppedAreaPixels);
+            const blob = await createCroppedPhotoBlob(imageSrc, croppedAreaPixels, selectedFileDetails);
             const nextPhotoUrl = await uploadPhotoBlob({ blob, requestUpload, commitPhoto });
             onPhotoChange(nextPhotoUrl);
             handleCancelCrop();
