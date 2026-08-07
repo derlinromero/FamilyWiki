@@ -80,11 +80,11 @@ const PhotoUploader = ({
 
     const handleFileChange = async (event) => {
         const file = event.target.files?.[0];
-        event.target.value = '';
         const fileDetails = formatPhotoFileDetails(file);
         setSelectedFileDetails(fileDetails);
         const validationError = validateOriginalPhoto(file);
         if (validationError) {
+            event.target.value = '';
             setError(validationError);
             return;
         }
@@ -99,6 +99,7 @@ const PhotoUploader = ({
             setImageSrc('');
             setError(readError.message || 'No se pudo leer la imagen.');
         } finally {
+            event.target.value = '';
             setBusy(false);
         }
     };
