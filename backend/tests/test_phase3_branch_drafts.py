@@ -223,6 +223,39 @@ class Phase3BranchDraftsTests(unittest.TestCase):
         self.assertEqual(publish_response.status_code, 422, publish_response.text)
         self.assertIn("género", publish_response.json()["detail"])
 
+    def test_save_branch_draft_does_not_revalidate_existing_photo_urls(self):
+        _, _, _, branch = self.create_branch_link()
+        payload = {
+            "persons": [
+                {
+                    "local_key": "a",
+                    "name": "Ana",
+                    "gender": "female",
+                    "birth_date": "2010-01-01",
+                    "photo_url": "https://previous-storage.example.test/branches/1/draft-persons/a/photos/a.jpg",
+                },
+            ],
+            "relationships": [
+                {"parent_key": None, "child_key": "a"},
+            ],
+        }
+
+        with patch(
+            "app.routes.branches.validate_committed_photo_url",
+            side_effect=HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="La URL de foto no pertenece al storage configurado",
+            ),
+        ) as validate_mock:
+            save_response = self.client.put(f"/branches/{branch['token']}/draft", json=payload)
+
+        self.assertEqual(save_response.status_code, 200, save_response.text)
+        self.assertEqual(
+            save_response.json()["draft"]["persons"][0]["photo_url"],
+            "https://previous-storage.example.test/branches/1/draft-persons/a/photos/a.jpg",
+        )
+        validate_mock.assert_not_called()
+
     def test_reject_two_progenitors_with_same_gender_when_one_is_branch_root(self):
         _, _, _, branch = self.create_branch_link()
         payload = {
