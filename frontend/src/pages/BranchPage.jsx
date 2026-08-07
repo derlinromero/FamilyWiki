@@ -611,7 +611,9 @@ const BranchPage = () => {
                     ? { ...person, photo_url: null, photo_unavailable: false }
                     : person
             )),
-        });
+        }, false);
+        setSaveState('saved');
+        setDirty(false);
         return response;
     };
 
