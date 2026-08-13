@@ -50,6 +50,7 @@ const SelectedPersonPanel = ({
                     <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-gray-200 bg-white">
                         {selectedPersonDetails.photo_url ? (
                             <img
+                                crossOrigin="anonymous"
                                 src={selectedPersonDetails.photo_url}
                                 alt={`Foto de ${selectedPersonDetails.name}`}
                                 className="h-full w-full object-cover"
@@ -86,6 +87,7 @@ const FounderPortrait = ({ person, theme }) => {
     return (
         <div className={`h-36 w-36 overflow-hidden rounded-full border-4 border-white bg-white shadow-xl ${theme.welcome.founderPhotoShadow}`}>
             <img
+                crossOrigin="anonymous"
                 src={person.photo_url}
                 alt={`Foto de ${person.name}`}
                 className="h-full w-full object-cover"
