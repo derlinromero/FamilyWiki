@@ -149,7 +149,7 @@ const PhotoUploader = ({
             <div className="flex items-center gap-4">
                 <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-gray-200 bg-white">
                     {photoUrl ? (
-                        <img src={photoUrl} alt={`Foto de ${name}`} className="h-full w-full object-cover" />
+                        <img crossOrigin="anonymous" src={photoUrl} alt={`Foto de ${name}`} className="h-full w-full object-cover" />
                     ) : (
                         <div className="flex h-full w-full items-center justify-center bg-blue-50 text-lg font-semibold text-blue-700">
                             {initials}

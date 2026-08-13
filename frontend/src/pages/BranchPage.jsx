@@ -823,7 +823,7 @@ const BranchPage = () => {
                                         <div className="flex items-center gap-3">
                                             <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-sm font-semibold text-blue-700">
                                                 {item.photo_url ? (
-                                                    <img src={item.photo_url} alt="" className="h-full w-full object-cover" />
+                                                    <img crossOrigin="anonymous" src={item.photo_url} alt="" className="h-full w-full object-cover" />
                                                 ) : getInitials(item.name)}
                                             </div>
                                             <div className="min-w-0 flex-1">
@@ -846,7 +846,7 @@ const BranchPage = () => {
                             <div className="mb-4 flex items-center gap-3">
                                 <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 font-semibold text-blue-700">
                                     {selectedPerson.photo_url ? (
-                                        <img src={selectedPerson.photo_url} alt="" className="h-full w-full object-cover" />
+                                        <img crossOrigin="anonymous" src={selectedPerson.photo_url} alt="" className="h-full w-full object-cover" />
                                     ) : getInitials(selectedPerson.name)}
                                 </div>
                                 <div className="min-w-0">
